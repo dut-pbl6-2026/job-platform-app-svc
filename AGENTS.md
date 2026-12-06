@@ -31,6 +31,11 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
 - Port: `5004` (gateway upstream `http://localhost:5004`)
 - Env vars: `APP_INTERNAL_TOKEN_FOR_JOB`, `APP_INTERNAL_TOKEN_FOR_AUTH`, `JOB_INTERNAL_TOKEN_FOR_APP` (per-caller internal tokens), `DATABASE_URL_APP`, `APP_PORT`, `APP_CV_STORAGE_PATH`, `AI_SERVICE_URL` and `AI_SCORING_SERVICE_TOKEN` (automatic CV scoring; the worker stays disabled until both are set; Production refuses a token shorter than 32 characters)
 
+## CV storage
+- CVs are files on a local disk: `LocalCvStorageService` writes under `APP_CV_STORAGE_PATH` (compose mounts the named volume `cv_data` at `/data/cv`), and the scoring worker reads them back from the same place.
+- So app-svc must run as **one replica**. A second replica gets its own empty volume (or would need a shared one), and CV downloads and scoring fail with 404 for files the other replica stored.
+- Losing the volume (disk or host failure) loses every CV: there is no backup yet. Scaling out needs object storage behind `IFileStorageService` first (the `R2_*` variables in infra are not read by any service).
+
 ## Automatic CV scoring
 - Applying creates one `scoring_jobs` row (Pending) in the same SaveChanges as the application. Nothing else triggers scoring.
 - `ResumeScoringWorkerService` claims due rows with `FOR UPDATE SKIP LOCKED` under a 10-minute lease, reads the CV through `IFileStorageService`, and calls ai-svc `POST /api/ai/score-resume` (`cv_file`, `job_id`) with `Authorization: Bearer <AI_SCORING_SERVICE_TOKEN>`, a per-caller token that ai-svc accepts on that route only. The token is read from configuration; no JWT is minted. ai-svc fetches the job description itself.
