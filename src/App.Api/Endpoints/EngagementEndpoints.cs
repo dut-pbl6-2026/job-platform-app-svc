@@ -500,7 +500,7 @@ public static class EngagementEndpoints
         if (email is null || !email.Enabled)
             return EmailDispatchResult.Failed("Email delivery is not configured.");
 
-        var when = interview.StartsAtUtc.ToString("dd/MM/yyyy HH:mm 'UTC'");
+        var when = InterviewTimeFormatter.ForEmail(interview.StartsAtUtc);
         var subject = invite
             ? $"Thư mời phỏng vấn: {interview.JobTitle}"
             : $"Huỷ lịch phỏng vấn: {interview.JobTitle}";
