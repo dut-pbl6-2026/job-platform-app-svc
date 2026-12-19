@@ -91,7 +91,6 @@ public class LocalCvStorageService : IFileStorageService
 
         _logger.LogInformation("Successfully stored CV file '{FileName}' ({Size} bytes)", uniqueFileName, fileStream.Length);
 
-        // Return relative API URL for accessing this CV
         return $"/api/applications/cv/{uniqueFileName}";
     }
 

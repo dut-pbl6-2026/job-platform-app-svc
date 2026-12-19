@@ -7,7 +7,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 namespace App.Api.Observability;
 
 /// <summary>
-/// PBL6-49: <c>/health</c> stays a static liveness probe (Render healthCheckPath);
+/// PBL6-49: <c>/health</c> stays a static liveness probe (Docker healthcheck);
 /// <c>/health/ready</c> runs short-timeout dependency checks.
 /// DB failure = Unhealthy (503). Kafka/SMTP failure = Degraded (still 200) and
 /// those checks are only registered when the dependency is configured.

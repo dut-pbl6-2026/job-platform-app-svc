@@ -62,7 +62,6 @@ public class Application : Entity
         ApplicantEmail = Normalize(applicantEmail, ApplicantEmailMaxLength);
         Status = ApplicationStatus.Pending;
 
-        // Record initial status in history
         StatusHistories.Add(new StatusHistory(Id, ApplicationStatus.Pending, applicantId, "Application submitted"));
     }
 

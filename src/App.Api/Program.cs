@@ -58,7 +58,6 @@ if (MigrateCommand.IsInvoked(args))
 builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(conn));
 builder.Services.AddServiceHealthChecks<AppDbContext>(builder.Configuration, kafka: true);
 
-// Register Local CV File Storage
 builder.Services.AddSingleton<IFileStorageService, LocalCvStorageService>();
 
 // PBL6-34: Kafka application-events producer (SRS KAFKA-01-02), used by OutboxPublisherService.
@@ -191,7 +190,6 @@ app.MapServiceHealth("application");
 app.MapGet("/", () => Results.Ok(new { service = "application", version = "0.1.0" }))
    .ExcludeFromDescription();
 
-// Register application endpoints
 app.MapApplicationEndpoints();
 app.MapEngagementEndpoints();
 app.MapInternalStatsEndpoints();
