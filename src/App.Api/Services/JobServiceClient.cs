@@ -8,7 +8,8 @@ namespace App.Api.Services;
 /// owning company, status and title of a job must be fetched over HTTP.
 ///
 /// Contract: GET {JOB_SERVICE_URL}/api/internal/jobs/{id} with the JOB_INTERNAL_TOKEN_FOR_APP token ->
-/// <c>{ "companyId": "...", "status": "Active", "title": "..." }</c>.
+/// <c>{ "companyId": "...", "status": "Active", "title": "...", "companyName": "...", "location": "..." }</c>
+/// (companyName and location since job-svc's application-snapshot change; null from older job-svc).
 /// Uses the internal endpoint only: the public GET /api/jobs/{id} counts a view on every call.
 /// </summary>
 public class JobServiceClient
@@ -73,7 +74,8 @@ public class JobServiceClient
                 return (JobLookupStatus.Unavailable, null);
             }
 
-            return (JobLookupStatus.Found, new JobDetails(payload.CompanyId, status, payload.Title ?? string.Empty));
+            return (JobLookupStatus.Found,
+                new JobDetails(payload.CompanyId, status, payload.Title ?? string.Empty, payload.CompanyName, payload.Location));
         }
         catch (Exception ex)
         {
@@ -82,7 +84,7 @@ public class JobServiceClient
         }
     }
 
-    private sealed record JobResponse(Guid CompanyId, string? Status, string? Title);
+    private sealed record JobResponse(Guid CompanyId, string? Status, string? Title, string? CompanyName, string? Location);
 }
 
 public enum JobLookupStatus
@@ -93,7 +95,12 @@ public enum JobLookupStatus
 }
 
 /// <summary>Job data as known to job-svc. <see cref="Status"/> mirrors job-svc's JobStatus names.</summary>
-public sealed record JobDetails(Guid CompanyId, JobStatus Status, string Title);
+public sealed record JobDetails(
+    Guid CompanyId,
+    JobStatus Status,
+    string Title,
+    string? CompanyName = null,
+    string? Location = null);
 
 public enum JobStatus
 {

@@ -80,6 +80,7 @@ public class ApplicationContractTests
         {
             "id", "jobId", "applicantId", "coverLetter", "cvUrl", "status",
             "createdAt", "updatedAt", "statusHistory", "nextAllowedStatuses",
+            "jobTitle", "companyName", "location",
         }));
     }
 

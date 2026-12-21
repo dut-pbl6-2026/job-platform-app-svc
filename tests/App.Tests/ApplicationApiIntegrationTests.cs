@@ -146,6 +146,44 @@ public class ApplicationApiIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Apply_SnapshotsJob_AndApplicantViewsKeepItAfterTheJobIsGone()
+    {
+        var jobId = Guid.NewGuid();
+        var applicantId = Guid.NewGuid();
+        var jobDeleted = false;
+        var factory = NewFactory(_ => jobDeleted
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    companyId = TestJobCompany.CompanyId,
+                    status = "Active",
+                    title = "Backend Developer",
+                    companyName = "Snapshot Corp",
+                    location = "Đà Nẵng",
+                }),
+            });
+        var applicant = As(factory, applicantId, "User");
+
+        var created = await applicant.PostAsync("/api/applications", ApplyForm(jobId));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var appId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        jobDeleted = true;
+
+        var mine = await applicant.GetFromJsonAsync<JsonElement>("/api/applications/me");
+        var row = mine.GetProperty("items").EnumerateArray().Single();
+        Assert.Equal("Backend Developer", row.GetProperty("jobTitle").GetString());
+        Assert.Equal("Snapshot Corp", row.GetProperty("companyName").GetString());
+        Assert.Equal("Đà Nẵng", row.GetProperty("location").GetString());
+
+        var detail = await applicant.GetFromJsonAsync<JsonElement>($"/api/applications/{appId}");
+        Assert.Equal("Backend Developer", detail.GetProperty("jobTitle").GetString());
+        Assert.Equal("Snapshot Corp", detail.GetProperty("companyName").GetString());
+        Assert.Equal("Đà Nẵng", detail.GetProperty("location").GetString());
+    }
+
+    [Fact]
     public async Task ApplicantView_OverHttp_HasNoRecruiterNotes_RecruiterViewDoes()
     {
         var jobId = Guid.NewGuid();

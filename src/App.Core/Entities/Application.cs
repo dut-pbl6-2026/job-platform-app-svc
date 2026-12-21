@@ -9,6 +9,9 @@ public class Application : Entity
     public const int RecruiterNotesMaxLength = 2000;
     public const int ApplicantNameMaxLength = 200;
     public const int ApplicantEmailMaxLength = 320;
+    public const int JobTitleMaxLength = 256;
+    public const int CompanyNameMaxLength = 256;
+    public const int JobLocationMaxLength = 256;
 
     public Guid JobId { get; private set; }
     public Guid ApplicantId { get; private set; }
@@ -20,6 +23,17 @@ public class Application : Entity
     /// </summary>
     public string? ApplicantName { get; private set; }
     public string? ApplicantEmail { get; private set; }
+
+    /// <summary>
+    /// The job as job-svc described it when the application was submitted, so the candidate's list
+    /// names the job without a lookup per row and still does after the job is taken down. Not
+    /// updated when the recruiter later edits the job. Null for applications submitted before the
+    /// snapshot existed and not yet backfilled.
+    /// </summary>
+    public string? JobTitle { get; private set; }
+    public string? CompanyName { get; private set; }
+    public string? JobLocation { get; private set; }
+
     public string? CoverLetter { get; private set; }
     public string CvUrl { get; private set; } = string.Empty;
     public ApplicationStatus Status { get; private set; } = ApplicationStatus.Pending;
@@ -111,6 +125,14 @@ public class Application : Entity
         var history = new StatusHistory(Id, newStatus, changedBy, note);
         StatusHistories.Add(history);
         return history;
+    }
+
+    /// <summary>Records the job as job-svc describes it (on submission, or when backfilling older rows).</summary>
+    public void SetJobSnapshot(string? title, string? companyName, string? location)
+    {
+        JobTitle = Normalize(title, JobTitleMaxLength);
+        CompanyName = Normalize(companyName, CompanyNameMaxLength);
+        JobLocation = Normalize(location, JobLocationMaxLength);
     }
 
     /// <summary>Backfills the candidate identity on an application submitted before it was captured.</summary>
