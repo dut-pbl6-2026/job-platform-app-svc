@@ -14,10 +14,10 @@ public static class IcsBuilder
     private const string DateFormat = "yyyyMMdd'T'HHmmss'Z'";
 
     public static string BuildInvite(Interview interview) =>
-        Build(interview, method: "REQUEST", status: "CONFIRMED", sequence: 0);
+        Build(interview, method: "REQUEST", status: "CONFIRMED", sequence: interview.Sequence);
 
     public static string BuildCancellation(Interview interview) =>
-        Build(interview, method: "CANCEL", status: "CANCELLED", sequence: 1);
+        Build(interview, method: "CANCEL", status: "CANCELLED", sequence: interview.Sequence);
 
     private static string Build(Interview interview, string method, string status, int sequence)
     {

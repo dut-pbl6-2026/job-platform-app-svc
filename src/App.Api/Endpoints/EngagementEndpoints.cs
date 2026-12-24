@@ -368,6 +368,8 @@ public static class EngagementEndpoints
             var result = await SendInterviewMailAsync(email, interview, invite: true, ctx.RequestAborted);
             inviteSent = result.Sent;
             inviteError = result.Error;
+            interview.RecordInvite(result.Sent, DateTime.UtcNow);
+            await db.SaveChangesAsync();
         }
 
         return Results.Created(
@@ -414,6 +416,8 @@ public static class EngagementEndpoints
             var result = await SendInterviewMailAsync(email, interview, invite: true, ctx.RequestAborted);
             sent = result.Sent;
             error = result.Error;
+            interview.RecordInvite(result.Sent, DateTime.UtcNow);
+            await db.SaveChangesAsync();
         }
 
         return Results.Ok(new InterviewCreatedDto(interview.ToDto(), sent, error));
@@ -501,9 +505,13 @@ public static class EngagementEndpoints
             return EmailDispatchResult.Failed("Email delivery is not configured.");
 
         var when = InterviewTimeFormatter.ForEmail(interview.StartsAtUtc);
-        var subject = invite
-            ? $"Thư mời phỏng vấn: {interview.JobTitle}"
-            : $"Huỷ lịch phỏng vấn: {interview.JobTitle}";
+        // A later version of the same event (new time) is announced as a change, not as a first invite.
+        var changed = invite && interview.Sequence > 0;
+        var subject = !invite
+            ? $"Huỷ lịch phỏng vấn: {interview.JobTitle}"
+            : changed
+                ? $"Thay đổi lịch phỏng vấn: {interview.JobTitle}"
+                : $"Thư mời phỏng vấn: {interview.JobTitle}";
         var greeting = string.IsNullOrWhiteSpace(interview.ApplicantName)
             ? "Xin chào,"
             : $"Xin chào {interview.ApplicantName},";
@@ -511,9 +519,11 @@ public static class EngagementEndpoints
         var lines = new List<string>
         {
             greeting,
-            invite
-                ? "Chúng tôi trân trọng mời bạn tham dự buổi phỏng vấn cho vị trí dưới đây."
-                : "Buổi phỏng vấn dưới đây đã được huỷ. Vui lòng liên hệ nhà tuyển dụng nếu bạn cần sắp xếp lại.",
+            !invite
+                ? "Buổi phỏng vấn dưới đây đã được huỷ. Vui lòng liên hệ nhà tuyển dụng nếu bạn cần sắp xếp lại."
+                : changed
+                    ? "Lịch phỏng vấn cho vị trí dưới đây đã được đổi. Thời gian mới như sau."
+                    : "Chúng tôi trân trọng mời bạn tham dự buổi phỏng vấn cho vị trí dưới đây.",
             $"Vị trí: {interview.JobTitle}",
             $"Thời gian: {when} (dự kiến {interview.DurationMinutes} phút)",
             $"Hình thức: {ModeLabel(interview.Mode)}",

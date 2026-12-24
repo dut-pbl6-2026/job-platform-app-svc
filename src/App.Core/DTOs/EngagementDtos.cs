@@ -38,7 +38,9 @@ public record InterviewDto(
     string? Notes,
     string Status,
     string CalendarUid,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    DateTime? InviteSentAt,
+    bool InviteFailed);
 
 /// <summary>
 /// Creates an interview for an application. Times are UTC; the API also accepts an offset and stores
@@ -84,5 +86,7 @@ public static class InterviewMapping
         interview.Notes,
         interview.Status.ToString().ToLowerInvariant(),
         interview.CalendarUid,
-        interview.CreatedAt);
+        interview.CreatedAt,
+        interview.InviteSentAtUtc,
+        interview.InviteFailedAtUtc is not null);
 }

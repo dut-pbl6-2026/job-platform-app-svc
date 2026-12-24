@@ -56,6 +56,18 @@ public class Interview : Entity
     /// <summary>Stable UID shared by the invite and the cancellation, as RFC 5545 requires.</summary>
     public string CalendarUid { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// RFC 5545 SEQUENCE: 0 for the first invite, raised by each new time and by the cancellation, so a
+    /// calendar replaces the event it already holds instead of ignoring the newer copy.
+    /// </summary>
+    public int Sequence { get; private set; }
+
+    /// <summary>When the latest invite or update reached the mail service. Null: never sent, or not recorded.</summary>
+    public DateTime? InviteSentAtUtc { get; private set; }
+
+    /// <summary>Set when the latest invite or update could not be sent; cleared by the next successful send.</summary>
+    public DateTime? InviteFailedAtUtc { get; private set; }
+
     // EF Core constructor
     protected Interview() { }
 
@@ -120,6 +132,22 @@ public class Interview : Entity
             throw new InvalidOperationException("The interview is already cancelled.");
 
         Status = InterviewStatus.Cancelled;
+        Sequence++;
+        Touch();
+    }
+
+    /// <summary>Records the outcome of mailing the invite or the update for the current schedule.</summary>
+    public void RecordInvite(bool sent, DateTime atUtc)
+    {
+        if (sent)
+        {
+            InviteSentAtUtc = NormalizeUtc(atUtc);
+            InviteFailedAtUtc = null;
+        }
+        else
+        {
+            InviteFailedAtUtc = NormalizeUtc(atUtc);
+        }
         Touch();
     }
 
@@ -130,7 +158,12 @@ public class Interview : Entity
         if (durationMinutes is < MinDurationMinutes or > MaxDurationMinutes)
             throw new ArgumentOutOfRangeException(nameof(durationMinutes));
 
-        StartsAtUtc = NormalizeUtc(startsAtUtc);
+        var start = NormalizeUtc(startsAtUtc);
+        // The same time again (re-sending the invite) is the same event, not a new version of it.
+        if (start != StartsAtUtc || durationMinutes != DurationMinutes)
+            Sequence++;
+
+        StartsAtUtc = start;
         DurationMinutes = durationMinutes;
         Touch();
     }
