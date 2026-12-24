@@ -149,6 +149,7 @@ public class ApplicationEndpointsTests : IDisposable
         var statusCodeResult = result as IStatusCodeHttpResult;
         Assert.NotNull(statusCodeResult);
         Assert.Equal(409, statusCodeResult.StatusCode);
+        Assert.Equal("ALREADY_APPLIED", ErrorCodeOf(result));
     }
 
     [Fact]
@@ -179,8 +180,14 @@ public class ApplicationEndpointsTests : IDisposable
             req, _db, _storage, ctx, jobClient: TestJobCompany.WithJobStatus(jobStatus));
 
         Assert.Equal(409, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Equal("JOB_NOT_ACCEPTING_APPLICATIONS", ErrorCodeOf(result));
         Assert.False(await _db.Applications.AnyAsync());
     }
+
+    // The 409 body is an anonymous object: read it the way the JSON response will carry it.
+    private static string? ErrorCodeOf(IResult result) =>
+        System.Text.Json.JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value)
+            .TryGetProperty("errorCode", out var code) ? code.GetString() : null;
 
     [Fact]
     public async Task ApplyForJob_JobServiceUnavailable_Returns503AndStoresNothing()
@@ -560,6 +567,7 @@ public class ApplicationEndpointsTests : IDisposable
         var statusCodeResult = result as IStatusCodeHttpResult;
         Assert.NotNull(statusCodeResult);
         Assert.Equal(409, statusCodeResult.StatusCode);
+        Assert.Equal("ALREADY_APPLIED", ErrorCodeOf(result));
 
         // Verify storage directory has no orphan files left
         var remainingFiles = Directory.GetFiles(_testStorageDir);
