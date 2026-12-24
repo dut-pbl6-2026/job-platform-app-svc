@@ -1,0 +1,193 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using App.Core.Entities;
+using App.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace App.Tests;
+
+/// <summary>
+/// Interviews follow the application: only an open application can be invited, one upcoming interview
+/// at a time, and rejecting a candidate calls off the interviews still ahead of them.
+/// </summary>
+public class InterviewStatusRulesTests : IDisposable
+{
+    private readonly ApplicationApiFactory _factory;
+    private readonly List<JsonElement> _mails = [];
+    private readonly Guid _recruiterId = Guid.NewGuid();
+
+    public InterviewStatusRulesTests()
+    {
+        _factory = new ApplicationApiFactory
+        {
+            MailResponder = request =>
+            {
+                var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                lock (_mails)
+                    _mails.Add(JsonDocument.Parse(body).RootElement.Clone());
+                return new HttpResponseMessage(HttpStatusCode.Accepted);
+            },
+        };
+    }
+
+    public void Dispose() => _factory.Dispose();
+
+    private HttpClient Recruiter()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-User-Id", _recruiterId.ToString());
+        client.DefaultRequestHeaders.Add("X-User-Role", "Recruiter");
+        client.DefaultRequestHeaders.Add("X-User-Company", TestJobCompany.CompanyId.ToString());
+        client.DefaultRequestHeaders.Add("X-User-Email", "recruiter@example.test");
+        return client;
+    }
+
+    private async Task<Guid> SeedApplicationAsync(params ApplicationStatus[] path)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.EnsureCreatedAsync();
+        var application = new Application(
+            Guid.NewGuid(), Guid.NewGuid(), "/api/applications/cv/seed.pdf", "cover",
+            "Nguyễn Văn An", "candidate@example.test");
+        foreach (var step in path)
+            application.UpdateStatus(step, _recruiterId);
+        db.Applications.Add(application);
+        await db.SaveChangesAsync();
+        return application.Id;
+    }
+
+    private static Task<HttpResponseMessage> ScheduleAsync(HttpClient client, Guid applicationId, DateTime? start = null) =>
+        client.PostAsJsonAsync("/api/interviews", new
+        {
+            applicationId,
+            startsAtUtc = start ?? DateTime.UtcNow.AddDays(3).Date.AddHours(2),
+            durationMinutes = 45,
+            mode = "online",
+            location = "https://meet.example.test/room",
+            sendInvite = true,
+        });
+
+    private static async Task<string?> ErrorCodeAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return body.TryGetProperty("errorCode", out var code) ? code.GetString() : null;
+    }
+
+    public static TheoryData<ApplicationStatus[]> OpenPaths => new()
+    {
+        Array.Empty<ApplicationStatus>(),
+        new[] { ApplicationStatus.Reviewed },
+        new[] { ApplicationStatus.Reviewed, ApplicationStatus.Shortlisted },
+    };
+
+    [Theory]
+    [MemberData(nameof(OpenPaths))]
+    public async Task An_open_application_can_be_invited(ApplicationStatus[] path)
+    {
+        var response = await ScheduleAsync(Recruiter(), await SeedApplicationAsync(path));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    public static TheoryData<ApplicationStatus[]> DecidedPaths => new()
+    {
+        new[] { ApplicationStatus.Rejected },
+        new[] { ApplicationStatus.Reviewed, ApplicationStatus.Shortlisted, ApplicationStatus.Accepted },
+    };
+
+    [Theory]
+    [MemberData(nameof(DecidedPaths))]
+    public async Task A_decided_application_cannot_be_invited(ApplicationStatus[] path)
+    {
+        var response = await ScheduleAsync(Recruiter(), await SeedApplicationAsync(path));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("APPLICATION_NOT_INTERVIEWABLE", await ErrorCodeAsync(response));
+        Assert.Empty(_mails);
+    }
+
+    [Fact]
+    public async Task A_second_upcoming_interview_is_refused()
+    {
+        var client = Recruiter();
+        var applicationId = await SeedApplicationAsync(ApplicationStatus.Reviewed);
+        Assert.Equal(HttpStatusCode.Created, (await ScheduleAsync(client, applicationId)).StatusCode);
+
+        var second = await ScheduleAsync(client, applicationId, DateTime.UtcNow.AddDays(5));
+
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal("INTERVIEW_ALREADY_SCHEDULED", await ErrorCodeAsync(second));
+        Assert.Single(_mails);
+    }
+
+    [Fact]
+    public async Task A_cancelled_interview_does_not_block_a_new_one()
+    {
+        var client = Recruiter();
+        var applicationId = await SeedApplicationAsync(ApplicationStatus.Reviewed);
+        var first = await (await ScheduleAsync(client, applicationId)).Content.ReadFromJsonAsync<JsonElement>();
+        var id = first.GetProperty("interview").GetProperty("id").GetGuid();
+        (await client.PostAsJsonAsync($"/api/interviews/{id}/cancel", new { sendUpdate = false })).EnsureSuccessStatusCode();
+
+        var again = await ScheduleAsync(client, applicationId, DateTime.UtcNow.AddDays(5));
+
+        Assert.Equal(HttpStatusCode.Created, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task Rejecting_a_candidate_cancels_their_upcoming_interview_and_tells_the_calendar()
+    {
+        var client = Recruiter();
+        var applicationId = await SeedApplicationAsync(ApplicationStatus.Reviewed);
+        (await ScheduleAsync(client, applicationId)).EnsureSuccessStatusCode();
+        _mails.Clear();
+
+        var response = await client.PutAsJsonAsync($"/api/applications/{applicationId}/status", new { status = "rejected" });
+
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, body.GetProperty("cancelled_interviews").GetInt32());
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(InterviewStatus.Cancelled, (await db.Interviews.SingleAsync(i => i.ApplicationId == applicationId)).Status);
+        var mail = Assert.Single(_mails);
+        Assert.Contains("METHOD:CANCEL", mail.GetProperty("icsContent").GetString());
+    }
+
+    [Fact]
+    public async Task Moving_a_candidate_forward_keeps_their_interview()
+    {
+        var client = Recruiter();
+        var applicationId = await SeedApplicationAsync(ApplicationStatus.Reviewed);
+        (await ScheduleAsync(client, applicationId)).EnsureSuccessStatusCode();
+
+        var response = await client.PutAsJsonAsync($"/api/applications/{applicationId}/status", new { status = "shortlisted" });
+
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, body.GetProperty("cancelled_interviews").GetInt32());
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(InterviewStatus.Scheduled, (await db.Interviews.SingleAsync(i => i.ApplicationId == applicationId)).Status);
+    }
+
+    [Fact]
+    public async Task An_interview_reports_when_it_last_changed()
+    {
+        // The bell orders interview items by updatedAt, so a cancellation shows up as new.
+        var client = Recruiter();
+        var created = await (await ScheduleAsync(client, await SeedApplicationAsync())).Content.ReadFromJsonAsync<JsonElement>();
+        var id = created.GetProperty("interview").GetProperty("id").GetGuid();
+        var createdAt = created.GetProperty("interview").GetProperty("updatedAt").GetDateTime();
+
+        var cancelled = await (await client.PostAsJsonAsync($"/api/interviews/{id}/cancel", new { sendUpdate = false }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.True(cancelled.GetProperty("interview").GetProperty("updatedAt").GetDateTime() >= createdAt);
+        Assert.Equal("cancelled", cancelled.GetProperty("interview").GetProperty("status").GetString());
+    }
+}

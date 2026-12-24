@@ -648,7 +648,8 @@ public static class ApplicationEndpoints
         UpdateStatusRequest req,
         AppDbContext db,
         HttpContext ctx,
-        JobServiceClient? jobClient = null)
+        JobServiceClient? jobClient = null,
+        NotifEmailClient? email = null)
     {
         var (userId, role) = GetIdentity(ctx);
         if (userId is null)
@@ -720,6 +721,16 @@ public static class ApplicationEndpoints
         var jobTitle = await ResolveJobTitleAsync(jobClient, application.JobId);
         db.OutboxEvents.Add(ApplicationOutboxEvents.StatusChanged(application, previousStatus.ToString(), userId.Value, jobTitle));
 
+        // A rejected candidate has no interview ahead: call off the upcoming ones in the same save.
+        var now = DateTime.UtcNow;
+        var calledOff = newStatus == ApplicationStatus.Rejected
+            ? await db.Interviews
+                .Where(i => i.ApplicationId == application.Id && i.Status == InterviewStatus.Scheduled && i.StartsAtUtc > now)
+                .ToListAsync()
+            : [];
+        foreach (var interview in calledOff)
+            interview.Cancel();
+
         try
         {
             await db.SaveChangesAsync();
@@ -739,10 +750,16 @@ public static class ApplicationEndpoints
                 statusCode: StatusCodes.Status500InternalServerError);
         }
 
+        // The cancellation .ics removes the event from the candidate's calendar. Best-effort: the
+        // interview is cancelled even when the mail cannot be sent.
+        foreach (var interview in calledOff)
+            await EngagementEndpoints.SendInterviewMailAsync(email, interview, invite: false, ctx.RequestAborted);
+
         return Results.Ok(new
         {
             id = application.Id,
             message = "Trạng thái ứng tuyển đã được cập nhật thành công.",
+            cancelled_interviews = calledOff.Count,
             previous_status = previousStatus.ToString().ToLowerInvariant(),
             status = application.Status.ToString().ToLowerInvariant(),
             next_allowed_statuses = application.GetAllowedTransitions().Select(s => s.ToString().ToLowerInvariant()).ToList()

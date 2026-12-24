@@ -321,6 +321,31 @@ public static class EngagementEndpoints
         if (denied is not null)
             return denied;
 
+        // Only an application still in the recruiter's hands can be invited: never a rejected,
+        // hired or cancelled candidate.
+        if (application.Status is not (ApplicationStatus.Pending or ApplicationStatus.Reviewed or ApplicationStatus.Shortlisted))
+        {
+            return Results.Conflict(new
+            {
+                errorCode = "APPLICATION_NOT_INTERVIEWABLE",
+                message = $"An application in '{application.Status}' status cannot be invited to an interview.",
+            });
+        }
+
+        // One upcoming interview per application: a second click must not send a second invite.
+        // Reschedule the existing one, or cancel it first. A check, not a constraint: two parallel
+        // requests can still both pass.
+        var now = DateTime.UtcNow;
+        if (await db.Interviews.AnyAsync(i => i.ApplicationId == application.Id
+                && i.Status == InterviewStatus.Scheduled && i.StartsAtUtc > now))
+        {
+            return Results.Conflict(new
+            {
+                errorCode = "INTERVIEW_ALREADY_SCHEDULED",
+                message = "This application already has an upcoming interview. Reschedule or cancel it instead.",
+            });
+        }
+
         if (string.IsNullOrWhiteSpace(application.ApplicantEmail))
         {
             return Results.Conflict(new
@@ -495,7 +520,7 @@ public static class EngagementEndpoints
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────
 
-    private static async Task<EmailDispatchResult> SendInterviewMailAsync(
+    internal static async Task<EmailDispatchResult> SendInterviewMailAsync(
         NotifEmailClient? email,
         Interview interview,
         bool invite,
