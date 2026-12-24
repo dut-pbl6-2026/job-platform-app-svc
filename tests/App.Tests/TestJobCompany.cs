@@ -17,6 +17,7 @@ internal static class TestJobCompany
     public static readonly Guid CompanyId = Guid.Parse("c0a0c0a0-0000-4000-8000-00000000000a");
     public static readonly Guid OtherCompanyId = Guid.Parse("c0b0c0b0-0000-4000-8000-00000000000b");
     public const string Title = "Senior .NET Developer";
+    public static readonly Guid RecruiterId = Guid.Parse("e0e0e0e0-0000-4000-8000-00000000000e");
 
     /// <summary>Client that answers every job lookup with <see cref="CompanyId"/> and an Active job.</summary>
     public static JobServiceClient Owned() => Create(_ => Json(HttpStatusCode.OK, CompanyId));
@@ -63,7 +64,7 @@ internal static class TestJobCompany
         new(status)
         {
             Content = new StringContent(
-                $"{{\"companyId\":\"{companyId}\",\"status\":\"{jobStatus}\",\"title\":\"{Title}\"}}",
+                $"{{\"companyId\":\"{companyId}\",\"status\":\"{jobStatus}\",\"title\":\"{Title}\",\"recruiterId\":\"{RecruiterId}\"}}",
                 Encoding.UTF8, "application/json"),
         };
 

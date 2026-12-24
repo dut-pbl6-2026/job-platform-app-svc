@@ -12,11 +12,12 @@ namespace App.Infrastructure.Outbox;
 /// </summary>
 public static class ApplicationOutboxEvents
 {
-    public static OutboxEvent Submitted(Application application, string jobTitle)
+    /// <param name="recruiterId">The job's recruiter, whom notif-svc mails; null when job-svc did not say.</param>
+    public static OutboxEvent Submitted(Application application, string jobTitle, Guid? recruiterId = null)
     {
         var payload = new ApplicationSubmittedEvent(
             application.Id, application.JobId, jobTitle ?? "",
-            application.ApplicantId, DateTime.UtcNow);
+            application.ApplicantId, DateTime.UtcNow, recruiterId);
         return Build(ApplicationEventTypes.Submitted, payload, application.Id);
     }
 

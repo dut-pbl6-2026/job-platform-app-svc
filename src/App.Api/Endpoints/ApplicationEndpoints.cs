@@ -243,7 +243,7 @@ public static class ApplicationEndpoints
         var application = new Application(jobId, userId.Value, cvUrl, coverLetter, applicantName, applicantEmail);
         db.Applications.Add(application);
         // Same SaveChanges as the application row: the event commits with the application or not at all.
-        db.OutboxEvents.Add(ApplicationOutboxEvents.Submitted(application, job!.Title));
+        db.OutboxEvents.Add(ApplicationOutboxEvents.Submitted(application, job!.Title, job.RecruiterId));
         // Automatic CV scoring: a pending job the background worker claims. Same SaveChanges, so it exists iff the application does.
         db.ScoringJobs.Add(new ScoringJob(application.Id, DateTime.UtcNow));
 

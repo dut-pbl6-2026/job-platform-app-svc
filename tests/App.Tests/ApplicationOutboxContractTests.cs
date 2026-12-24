@@ -17,7 +17,7 @@ public class ApplicationOutboxContractTests
     private static readonly string[] EnvelopeKeys = ["eventId", "eventType", "version", "timestamp", "payload"];
 
     private static readonly string[] SubmittedPayloadKeys =
-        ["applicationId", "jobId", "jobTitle", "applicantId", "occurredAt"];
+        ["applicationId", "jobId", "jobTitle", "applicantId", "occurredAt", "recruiterId"];
 
     private static readonly string[] StatusChangedPayloadKeys =
         ["applicationId", "jobId", "jobTitle", "applicantId", "previousStatus", "newStatus", "changedBy", "occurredAt"];
@@ -32,7 +32,8 @@ public class ApplicationOutboxContractTests
     public void Submitted_EnvelopeAndPayloadKeysAndKindsAreUnchanged()
     {
         var app = NewApplication();
-        var row = ApplicationOutboxEvents.Submitted(app, "Senior .NET Developer");
+        var recruiterId = Guid.NewGuid();
+        var row = ApplicationOutboxEvents.Submitted(app, "Senior .NET Developer", recruiterId);
         var root = ParsePayload(row);
 
         Assert.Equal(EnvelopeKeys.OrderBy(k => k), root.EnumerateObject().Select(p => p.Name).OrderBy(k => k));
@@ -48,6 +49,7 @@ public class ApplicationOutboxContractTests
         Assert.Equal("Senior .NET Developer", payload.GetProperty("jobTitle").GetString());
         Assert.Equal(app.ApplicantId, payload.GetProperty("applicantId").GetGuid());
         Assert.Equal(JsonValueKind.String, payload.GetProperty("occurredAt").ValueKind);
+        Assert.Equal(recruiterId, payload.GetProperty("recruiterId").GetGuid());
     }
 
     [Fact]

@@ -73,7 +73,9 @@ public class JobServiceClient
                 return (JobLookupStatus.Unavailable, null);
             }
 
-            return (JobLookupStatus.Found, new JobDetails(payload.CompanyId, status, payload.Title ?? string.Empty));
+            return (JobLookupStatus.Found, new JobDetails(
+                payload.CompanyId, status, payload.Title ?? string.Empty,
+                payload.RecruiterId is { } recruiter && recruiter != Guid.Empty ? recruiter : null));
         }
         catch (Exception ex)
         {
@@ -82,7 +84,7 @@ public class JobServiceClient
         }
     }
 
-    private sealed record JobResponse(Guid CompanyId, string? Status, string? Title);
+    private sealed record JobResponse(Guid CompanyId, string? Status, string? Title, Guid? RecruiterId);
 }
 
 public enum JobLookupStatus
@@ -92,8 +94,11 @@ public enum JobLookupStatus
     Unavailable,
 }
 
-/// <summary>Job data as known to job-svc. <see cref="Status"/> mirrors job-svc's JobStatus names.</summary>
-public sealed record JobDetails(Guid CompanyId, JobStatus Status, string Title);
+/// <summary>
+/// Job data as known to job-svc. <see cref="Status"/> mirrors job-svc's JobStatus names. <see cref="RecruiterId"/>
+/// is the user who posted the job, null when job-svc is older than the field.
+/// </summary>
+public sealed record JobDetails(Guid CompanyId, JobStatus Status, string Title, Guid? RecruiterId = null);
 
 public enum JobStatus
 {
