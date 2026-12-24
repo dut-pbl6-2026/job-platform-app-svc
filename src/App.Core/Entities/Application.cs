@@ -72,8 +72,16 @@ public class Application : Entity
             [ApplicationStatus.Reviewed] = new[] { ApplicationStatus.Shortlisted, ApplicationStatus.Rejected },
             [ApplicationStatus.Shortlisted] = new[] { ApplicationStatus.Accepted, ApplicationStatus.Rejected },
             [ApplicationStatus.Accepted] = Array.Empty<ApplicationStatus>(),
-            [ApplicationStatus.Rejected] = Array.Empty<ApplicationStatus>()
+            [ApplicationStatus.Rejected] = Array.Empty<ApplicationStatus>(),
+            [ApplicationStatus.Cancelled] = Array.Empty<ApplicationStatus>()
         };
+
+    /// <summary>The actor recorded on status changes the system makes, such as <see cref="CancelBecauseJobRemoved"/>.</summary>
+    public static readonly Guid SystemActorId = Guid.Parse("00000000-0000-4000-8000-000000000001");
+
+    /// <summary>True while a recruiter has not decided yet: these are the applications a job removal cancels.</summary>
+    public bool IsOpen =>
+        Status is ApplicationStatus.Pending or ApplicationStatus.Reviewed or ApplicationStatus.Shortlisted;
 
     public bool CanTransitionTo(ApplicationStatus newStatus)
     {
@@ -109,6 +117,22 @@ public class Application : Entity
         Status = newStatus;
         MarkChanged();
         var history = new StatusHistory(Id, newStatus, changedBy, note);
+        StatusHistories.Add(history);
+        return history;
+    }
+
+    /// <summary>
+    /// Cancels an open application because its job was deleted. Bypasses <see cref="AllowedTransitions"/>
+    /// on purpose: no recruiter can choose this status. Returns null when the application was already decided.
+    /// </summary>
+    public StatusHistory? CancelBecauseJobRemoved()
+    {
+        if (!IsOpen)
+            return null;
+
+        Status = ApplicationStatus.Cancelled;
+        MarkChanged();
+        var history = new StatusHistory(Id, ApplicationStatus.Cancelled, SystemActorId, "Job removed");
         StatusHistories.Add(history);
         return history;
     }

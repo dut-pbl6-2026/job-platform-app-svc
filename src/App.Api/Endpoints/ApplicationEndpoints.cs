@@ -532,7 +532,8 @@ public static class ApplicationEndpoints
         var terminalStatuses = new[]
         {
             ApplicationStatus.Accepted.ToString().ToLowerInvariant(),
-            ApplicationStatus.Rejected.ToString().ToLowerInvariant()
+            ApplicationStatus.Rejected.ToString().ToLowerInvariant(),
+            ApplicationStatus.Cancelled.ToString().ToLowerInvariant()
         };
 
         var transitions = Application.AllowedTransitions
