@@ -738,7 +738,8 @@ public static class ApplicationEndpoints
         if (userId is null)
             return UnauthorizedResult();
 
-        var sanitizedFileName = Path.GetFileName(fileName);
+        // Windows separators are folded first so that every host reduces the name the same way.
+        var sanitizedFileName = Path.GetFileName(fileName.Replace('\\', '/'));
         if (string.IsNullOrWhiteSpace(sanitizedFileName))
             return Results.NotFound(new { message = "CV file not found." });
 
