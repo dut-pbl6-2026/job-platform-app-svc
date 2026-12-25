@@ -56,6 +56,12 @@ public class Interview : Entity
     /// <summary>Stable UID shared by the invite and the cancellation, as RFC 5545 requires.</summary>
     public string CalendarUid { get; private set; } = string.Empty;
 
+    /// <summary>RFC 5545 SEQUENCE: calendars ignore an update unless it increases.</summary>
+    public int Sequence { get; private set; }
+
+    /// <summary>Hash of the client's Idempotency-Key, so a retried create returns this row.</summary>
+    public string? IdempotencyKey { get; private set; }
+
     // EF Core constructor
     protected Interview() { }
 
@@ -74,7 +80,8 @@ public class Interview : Entity
         int durationMinutes,
         InterviewMode mode,
         string? location,
-        string? notes)
+        string? notes,
+        string? idempotencyKey = null)
     {
         if (applicationId == Guid.Empty)
             throw new ArgumentException("ApplicationId is required.", nameof(applicationId));
@@ -103,8 +110,9 @@ public class Interview : Entity
         RecruiterId = recruiterId;
         RecruiterName = TrimTo(recruiterName, NameMaxLength);
         RecruiterEmail = recruiterEmail.Trim();
-        StartsAtUtc = NormalizeUtc(startsAtUtc);
+        StartsAtUtc = UtcTime.Normalize(startsAtUtc);
         DurationMinutes = durationMinutes;
+        IdempotencyKey = idempotencyKey;
         Mode = mode;
         Location = TrimTo(location, LocationMaxLength);
         Notes = TrimTo(notes, NotesMaxLength);
@@ -120,6 +128,7 @@ public class Interview : Entity
             throw new InvalidOperationException("The interview is already cancelled.");
 
         Status = InterviewStatus.Cancelled;
+        Sequence++;
         Touch();
     }
 
@@ -130,17 +139,15 @@ public class Interview : Entity
         if (durationMinutes is < MinDurationMinutes or > MaxDurationMinutes)
             throw new ArgumentOutOfRangeException(nameof(durationMinutes));
 
-        StartsAtUtc = NormalizeUtc(startsAtUtc);
+        var start = UtcTime.Normalize(startsAtUtc);
+        if (start == StartsAtUtc && durationMinutes == DurationMinutes)
+            return;
+
+        StartsAtUtc = start;
         DurationMinutes = durationMinutes;
+        Sequence++;
         Touch();
     }
-
-    private static DateTime NormalizeUtc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
-    };
 
     private static string? TrimTo(string? value, int maxLength)
     {

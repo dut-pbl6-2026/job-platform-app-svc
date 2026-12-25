@@ -25,6 +25,9 @@ public class Application : Entity
     public ApplicationStatus Status { get; private set; } = ApplicationStatus.Pending;
     public string? RecruiterNotes { get; private set; }
 
+    /// <summary>Current pipeline stage of the job (SRS COLLAB-04). Null until first moved.</summary>
+    public Guid? PipelineStageId { get; private set; }
+
     /// <summary>
     /// Optimistic concurrency token. Incremented on every change to the aggregate, so two writers that
     /// loaded the same version cannot both commit (the loser gets DbUpdateConcurrencyException).
@@ -127,6 +130,15 @@ public class Application : Entity
 
         var trimmed = value.Trim();
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+    }
+
+    public void MoveToStage(Guid stageId)
+    {
+        if (stageId == Guid.Empty)
+            throw new ArgumentException("StageId is required.", nameof(stageId));
+
+        PipelineStageId = stageId;
+        MarkChanged();
     }
 
     public void SetRecruiterNotes(string? notes)
