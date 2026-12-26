@@ -62,6 +62,12 @@ public class Interview : Entity
     /// <summary>Hash of the client's Idempotency-Key, so a retried create returns this row.</summary>
     public string? IdempotencyKey { get; private set; }
 
+    /// <summary>When the latest invite or update reached the mail service. Null: never sent, or not recorded.</summary>
+    public DateTime? InviteSentAtUtc { get; private set; }
+
+    /// <summary>Set when the latest invite or update could not be sent; cleared by the next successful send.</summary>
+    public DateTime? InviteFailedAtUtc { get; private set; }
+
     // EF Core constructor
     protected Interview() { }
 
@@ -129,6 +135,21 @@ public class Interview : Entity
 
         Status = InterviewStatus.Cancelled;
         Sequence++;
+        Touch();
+    }
+
+    /// <summary>Records the outcome of mailing the invite or the update for the current schedule.</summary>
+    public void RecordInvite(bool sent, DateTime atUtc)
+    {
+        if (sent)
+        {
+            InviteSentAtUtc = UtcTime.Normalize(atUtc);
+            InviteFailedAtUtc = null;
+        }
+        else
+        {
+            InviteFailedAtUtc = UtcTime.Normalize(atUtc);
+        }
         Touch();
     }
 

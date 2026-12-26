@@ -20,7 +20,10 @@ public record ApplicantApplicationDetailDto(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     IReadOnlyList<StatusHistoryDto> StatusHistory,
-    IReadOnlyList<string>? NextAllowedStatuses = null
+    IReadOnlyList<string>? NextAllowedStatuses = null,
+    string? JobTitle = null,
+    string? CompanyName = null,
+    string? Location = null
 );
 
 /// <summary>
@@ -44,9 +47,17 @@ public record RecruiterApplicationDetailDto(
     JsonElement? ScoreDetail = null,
     string? ApplicantName = null,
     string? ApplicantEmail = null,
-    Guid? PipelineStageId = null
+    Guid? PipelineStageId = null,
+    string? JobTitle = null,
+    string? CompanyName = null,
+    string? Location = null
 );
 
+/// <summary>
+/// Candidate's row in "my applications". <c>JobTitle</c>, <c>CompanyName</c> and <c>Location</c> are the
+/// job as it was when the application was submitted; null for older applications not yet backfilled
+/// (or whose job was hard-deleted before the backfill).
+/// </summary>
 public record ApplicationSummaryDto(
     Guid Id,
     Guid JobId,
@@ -55,7 +66,10 @@ public record ApplicationSummaryDto(
     string CvUrl,
     string? CoverLetter,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    string? JobTitle = null,
+    string? CompanyName = null,
+    string? Location = null
 );
 
 /// <summary>Recruiter row for the applications of one job: the summary plus the automatic match score.</summary>

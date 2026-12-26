@@ -20,7 +20,8 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
 - `GET /api/applications/{id}/history` - Candidate/Recruiter views chronological status transition audit trail.
 - `GET /api/applications/{id}/allowed-transitions` - Query valid next status transitions for a specific application.
 - `GET /api/applications/job/{jobId}` - Recruiter views applications submitted for their job.
-- `PUT /api/applications/{id}/status` - Recruiter updates application status following the status flow state machine (`pending -> reviewed -> shortlisted -> accepted`, with `rejected` at any non-terminal stage, terminal states: `accepted`, `rejected`), optionally updating recruiter notes, and appends to status_history.
+- `PUT /api/applications/{id}/status` - Recruiter updates application status following the status flow state machine (`pending -> reviewed -> shortlisted -> accepted`, with `rejected` at any non-terminal stage, terminal states: `accepted`, `rejected`, `cancelled`), optionally updating recruiter notes, and appends to status_history.
+- `cancelled` is set only by the system: `JobEventsConsumer` reads job-svc's `job-events` (group `KAFKA_GROUP_APP_JOBS`, default `app-svc-jobs`) and, on `job.deleted` for a job deleted for good (not an admin takedown, which can be restored), cancels its pending, reviewed and shortlisted applications, calls off their upcoming interviews and emails the candidate through `application.status_changed`. Deletions older than 24 hours cancel without email.
 - `GET /api/applications/cv/{fileName}` - Secure file download/streaming for CV files.
 - `GET /health` - Service healthcheck returning `{"status":"ok","service":"application"}`.
 
@@ -28,6 +29,7 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
 - Database schema: `applications`, `status_history`, `outbox_events`, `scoring_jobs`, `email_templates`, `interviews`
 - Schema migration is a separate deploy step: `dotnet App.Api.dll migrate` (`Bootstrap/MigrateCommand.cs`, compose service `app-migrate`). The web host never migrates on startup.
 - Unique index: `IX_applications_job_applicant_unique` on `(JobId, ApplicantId)`
+- Job snapshot: applying copies job-svc's `title`, `companyName` and `location` (internal job lookup) into `applications."JobTitle"`, `"CompanyName"`, `"JobLocation"` (migration `AddApplicationJobSnapshot`). Returned as `jobTitle`, `companyName`, `location` on `GET /api/applications/me` and `GET /api/applications/{id}`, so the candidate's list names the job without a lookup per row and after the job is taken down. Not updated when the recruiter edits the job. Rows from before the migration: run `dotnet App.Api.dll backfill-job-snapshots` once after `migrate`, with the web host's environment (`Bootstrap/BackfillJobSnapshotsCommand.cs`; re-runnable, exit 1 if job-svc could not answer for some jobs). Jobs hard-deleted from job-svc stay null.
 - Port: `5004` (gateway upstream `http://localhost:5004`)
 - Env vars: `APP_INTERNAL_TOKEN_FOR_JOB`, `APP_INTERNAL_TOKEN_FOR_AUTH`, `JOB_INTERNAL_TOKEN_FOR_APP` (per-caller internal tokens), `DATABASE_URL_APP`, `APP_PORT`, `APP_CV_STORAGE_PATH`, `AI_SERVICE_URL` and `AI_SCORING_SERVICE_TOKEN` (automatic CV scoring; the worker stays disabled until both are set; Production refuses a token shorter than 32 characters)
 
@@ -49,6 +51,11 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
   (application/job/company snapshot, candidate and recruiter identity, UTC start, duration, mode,
   location, notes, status, stable calendar UID) are owned by app-svc. Migration:
   `AddInterviewsAndEmailTemplates`.
+- `interviews."Sequence"` is the RFC 5545 SEQUENCE: 0 on the invite, +1 for each new time and for the
+  cancellation, on the same UID. `PUT /api/interviews/{id}` with the same time and `sendUpdate` re-sends
+  the invite without raising it (the recruiter's "Gửi lại"; notif-svc de-duplicates per interview and SEQUENCE, so this only recovers a send that did not reach it); a new time is mailed as "Thay đổi lịch phỏng vấn".
+  `InviteSentAtUtc` / `InviteFailedAtUtc` record the latest invite or update; the DTO exposes `inviteSentAt`
+  and `inviteFailed`. Rows from before migration `AddInterviewInviteState` have neither.
 - Applications now snapshot `ApplicantName` / `ApplicantEmail` from the verified token at submission.
   The gateway forwards `X-User-Email` / `X-User-Name` (percent-encoded) to dev-auth services; production
   reads the JWT `email` and `full_name` claims. Older rows are backfilled by the demo seed.
@@ -61,5 +68,10 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
   participants (candidate, recruiter, admin) read and download. The `.ics` is built in app-svc
   (`IcsBuilder`, RFC 5545, UTC, folded at 75 octets) and mailed as a `text/calendar` attachment.
   Invites are best-effort: the interview is saved first, and the response carries `inviteSent`.
+- Interviews follow the application: `POST /api/interviews` answers 409 `APPLICATION_NOT_INTERVIEWABLE`
+  unless the application is pending, reviewed or shortlisted, and 409 `INTERVIEW_ALREADY_SCHEDULED` when
+  a scheduled interview already starts at that time; several rounds can be booked ahead. Setting an application to
+  `rejected` cancels its upcoming interviews and mails the cancellation .ics; the status response carries
+  `cancelled_interviews`. `InterviewDto.updatedAt` moves on every change, cancellation included.
 - Configuration: `NOTIF_SERVICE_URL`, `NOTIF_INTERNAL_TOKEN` (shared with notif-svc). Missing values
   disable sending; interviews still save.
