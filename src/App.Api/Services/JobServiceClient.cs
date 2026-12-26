@@ -8,7 +8,8 @@ namespace App.Api.Services;
 /// owning company, status and title of a job must be fetched over HTTP.
 ///
 /// Contract: GET {JOB_SERVICE_URL}/api/internal/jobs/{id} with the JOB_INTERNAL_TOKEN_FOR_APP token ->
-/// <c>{ "companyId": "...", "status": "Active", "title": "...", "recruiterId": "...", "companyOwnerId": "..." }</c>.
+/// <c>{ "companyId": "...", "status": "Active", "title": "...", "recruiterId": "...", "companyOwnerId": "...",
+/// "companyName": "...", "location": "..." }</c> (the last two are null from an older job-svc).
 /// Uses the internal endpoint only: the public GET /api/jobs/{id} counts a view on every call.
 /// </summary>
 public class JobServiceClient
@@ -75,7 +76,7 @@ public class JobServiceClient
 
             return (JobLookupStatus.Found, new JobDetails(
                 payload.CompanyId, status, payload.Title ?? string.Empty, payload.RecruiterId, payload.CompanyOwnerId,
-                payload.TakenDown));
+                payload.CompanyName, payload.Location, payload.TakenDown));
         }
         catch (Exception ex)
         {
@@ -85,7 +86,8 @@ public class JobServiceClient
     }
 
     private sealed record JobResponse(
-        Guid CompanyId, string? Status, string? Title, Guid RecruiterId, Guid CompanyOwnerId, bool? TakenDown);
+        Guid CompanyId, string? Status, string? Title, Guid RecruiterId, Guid CompanyOwnerId,
+        string? CompanyName, string? Location, bool? TakenDown);
 }
 
 public enum JobLookupStatus
@@ -107,6 +109,8 @@ public sealed record JobDetails(
     string Title,
     Guid RecruiterId = default,
     Guid CompanyOwnerId = default,
+    string? CompanyName = null,
+    string? Location = null,
     bool? TakenDown = null);
 
 public enum JobStatus

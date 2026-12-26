@@ -170,6 +170,10 @@ builder.Services.AddSwaggerGen(o =>
 
 var app = builder.Build();
 
+// One-off data fix: copy job title, company and location onto applications submitted before they were stored.
+if (BackfillJobSnapshotsCommand.IsInvoked(args))
+    return await BackfillJobSnapshotsCommand.RunAsync(args, app.Services, Console.Out, Console.Error);
+
 app.UseServiceLogging();
 app.UseExceptionHandler();
 

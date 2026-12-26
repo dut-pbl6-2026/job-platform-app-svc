@@ -47,6 +47,9 @@ public class AppDbContext : DbContext
             e.Property(x => x.RecruiterNotes).HasMaxLength(Application.RecruiterNotesMaxLength);
             e.Property(x => x.ApplicantName).HasMaxLength(Application.ApplicantNameMaxLength);
             e.Property(x => x.ApplicantEmail).HasMaxLength(Application.ApplicantEmailMaxLength);
+            e.Property(x => x.JobTitle).HasMaxLength(Application.JobTitleMaxLength);
+            e.Property(x => x.CompanyName).HasMaxLength(Application.CompanyNameMaxLength);
+            e.Property(x => x.JobLocation).HasMaxLength(Application.JobLocationMaxLength);
             e.Property(x => x.CreatedAt).IsRequired();
             e.Property(x => x.UpdatedAt).IsRequired();
 
@@ -183,6 +186,8 @@ public class AppDbContext : DbContext
                 .HasMaxLength(16)
                 .IsRequired();
             e.Property(x => x.CalendarUid).HasMaxLength(Interview.UidMaxLength).IsRequired();
+            e.Property(x => x.InviteSentAtUtc);
+            e.Property(x => x.InviteFailedAtUtc);
             e.Property(x => x.CreatedAt).IsRequired();
             e.Property(x => x.UpdatedAt).IsRequired();
 

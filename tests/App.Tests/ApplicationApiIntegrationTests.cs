@@ -123,6 +123,7 @@ public class ApplicationApiIntegrationTests : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Contains("not accepting applications", body.GetProperty("message").GetString());
+        Assert.Equal("JOB_NOT_ACCEPTING_APPLICATIONS", body.GetProperty("errorCode").GetString());
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -143,6 +144,44 @@ public class ApplicationApiIntegrationTests : IDisposable
         var keys = body.EnumerateObject().Select(p => p.Name).ToHashSet();
         Assert.True(keys.SetEquals(new[] { "id", "job_id", "applicant_id", "status", "cv_url", "message" }));
         Assert.Equal("pending", body.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Apply_SnapshotsJob_AndApplicantViewsKeepItAfterTheJobIsGone()
+    {
+        var jobId = Guid.NewGuid();
+        var applicantId = Guid.NewGuid();
+        var jobDeleted = false;
+        var factory = NewFactory(_ => jobDeleted
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    companyId = TestJobCompany.CompanyId,
+                    status = "Active",
+                    title = "Backend Developer",
+                    companyName = "Snapshot Corp",
+                    location = "Đà Nẵng",
+                }),
+            });
+        var applicant = As(factory, applicantId, "User");
+
+        var created = await applicant.PostAsync("/api/applications", ApplyForm(jobId));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var appId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        jobDeleted = true;
+
+        var mine = await applicant.GetFromJsonAsync<JsonElement>("/api/applications/me");
+        var row = mine.GetProperty("items").EnumerateArray().Single();
+        Assert.Equal("Backend Developer", row.GetProperty("jobTitle").GetString());
+        Assert.Equal("Snapshot Corp", row.GetProperty("companyName").GetString());
+        Assert.Equal("Đà Nẵng", row.GetProperty("location").GetString());
+
+        var detail = await applicant.GetFromJsonAsync<JsonElement>($"/api/applications/{appId}");
+        Assert.Equal("Backend Developer", detail.GetProperty("jobTitle").GetString());
+        Assert.Equal("Snapshot Corp", detail.GetProperty("companyName").GetString());
+        Assert.Equal("Đà Nẵng", detail.GetProperty("location").GetString());
     }
 
     [Fact]
@@ -174,7 +213,7 @@ public class ApplicationApiIntegrationTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(body.EnumerateObject().Select(p => p.Name).ToHashSet().SetEquals(
-            new[] { "id", "message", "previous_status", "status", "next_allowed_statuses" }));
+            new[] { "id", "message", "previous_status", "status", "next_allowed_statuses", "cancelled_interviews" }));
         Assert.Equal("pending", body.GetProperty("previous_status").GetString());
         Assert.Equal("reviewed", body.GetProperty("status").GetString());
     }
