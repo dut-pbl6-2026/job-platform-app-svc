@@ -24,6 +24,7 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
 - `cancelled` is set only by the system: `JobEventsConsumer` reads job-svc's `job-events` (group `KAFKA_GROUP_APP_JOBS`, default `app-svc-jobs`) and, on `job.deleted` for a job deleted for good (not an admin takedown, which can be restored), cancels its pending, reviewed and shortlisted applications, calls off their upcoming interviews and emails the candidate through `application.status_changed`. Deletions older than 24 hours cancel without email.
 - `GET /api/applications/cv/{fileName}` - Secure file download/streaming for CV files.
 - `GET /health` - Service healthcheck returning `{"status":"ok","service":"application"}`.
+- `GET /health/ready` - database (503 when unreachable) and, when `KAFKA_BOOTSTRAP_SERVERS` is set, Kafka (degraded).
 
 ## Database (app_db)
 - Database schema: `applications`, `status_history`, `outbox_events`, `scoring_jobs`, `email_templates`, `interviews`
