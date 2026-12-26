@@ -8,7 +8,7 @@ namespace App.Api.Services;
 /// owning company, status and title of a job must be fetched over HTTP.
 ///
 /// Contract: GET {JOB_SERVICE_URL}/api/internal/jobs/{id} with the JOB_INTERNAL_TOKEN_FOR_APP token ->
-/// <c>{ "companyId": "...", "status": "Active", "title": "..." }</c>.
+/// <c>{ "companyId": "...", "status": "Active", "title": "...", "recruiterId": "...", "companyOwnerId": "..." }</c>.
 /// Uses the internal endpoint only: the public GET /api/jobs/{id} counts a view on every call.
 /// </summary>
 public class JobServiceClient
@@ -73,7 +73,9 @@ public class JobServiceClient
                 return (JobLookupStatus.Unavailable, null);
             }
 
-            return (JobLookupStatus.Found, new JobDetails(payload.CompanyId, status, payload.Title ?? string.Empty, payload.TakenDown));
+            return (JobLookupStatus.Found, new JobDetails(
+                payload.CompanyId, status, payload.Title ?? string.Empty, payload.RecruiterId, payload.CompanyOwnerId,
+                payload.TakenDown));
         }
         catch (Exception ex)
         {
@@ -82,7 +84,8 @@ public class JobServiceClient
         }
     }
 
-    private sealed record JobResponse(Guid CompanyId, string? Status, string? Title, bool? TakenDown);
+    private sealed record JobResponse(
+        Guid CompanyId, string? Status, string? Title, Guid RecruiterId, Guid CompanyOwnerId, bool? TakenDown);
 }
 
 public enum JobLookupStatus
@@ -93,10 +96,18 @@ public enum JobLookupStatus
 }
 
 /// <summary>
-/// Job data as known to job-svc. <see cref="Status"/> mirrors job-svc's JobStatus names. <see cref="TakenDown"/>
-/// is true for a Deleted job an admin took down (it can be restored), and null when job-svc does not say.
+/// Job data as known to job-svc. <see cref="Status"/> mirrors job-svc's JobStatus names.
+/// <see cref="RecruiterId"/> posted the job; <see cref="CompanyOwnerId"/> is Company.CreatedBy.
+/// <see cref="TakenDown"/> is true for a Deleted job an admin took down (it can be restored), and null when
+/// job-svc does not say.
 /// </summary>
-public sealed record JobDetails(Guid CompanyId, JobStatus Status, string Title, bool? TakenDown = null);
+public sealed record JobDetails(
+    Guid CompanyId,
+    JobStatus Status,
+    string Title,
+    Guid RecruiterId = default,
+    Guid CompanyOwnerId = default,
+    bool? TakenDown = null);
 
 public enum JobStatus
 {

@@ -58,7 +58,7 @@ public class ApplicationOwnershipTests : IDisposable
 
     private static int Status(IResult result) => ((IStatusCodeHttpResult)result).StatusCode ?? 200;
 
-    // ── Recruiter from another company is denied on every read path ──
+    // ── Recruiter from another company gets 404 on every path ──
 
     [Fact]
     public async Task OtherCompanyRecruiter_CannotListApplicantsForJob()
@@ -66,7 +66,7 @@ public class ApplicationOwnershipTests : IDisposable
         var ctx = TestJobCompany.RecruiterContext(_otherRecruiter, TestJobCompany.OtherCompanyId);
         var result = await ApplicationEndpoints.GetApplicationsByJobId(_jobId, null, 1, 20, _db, ctx,
             TestJobCompany.ForCompany(TestJobCompany.CompanyId));
-        Assert.Equal(403, Status(result));
+        Assert.Equal(404, Status(result));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public class ApplicationOwnershipTests : IDisposable
         var ctx = TestJobCompany.RecruiterContext(_otherRecruiter, TestJobCompany.OtherCompanyId);
         var result = await ApplicationEndpoints.GetApplicationById(_app.Id, _db, ctx,
             TestJobCompany.ForCompany(TestJobCompany.CompanyId));
-        Assert.Equal(403, Status(result));
+        Assert.Equal(404, Status(result));
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public class ApplicationOwnershipTests : IDisposable
         var ctx = TestJobCompany.RecruiterContext(_otherRecruiter, TestJobCompany.OtherCompanyId);
         var result = await ApplicationEndpoints.GetApplicationHistory(_app.Id, _db, ctx,
             TestJobCompany.ForCompany(TestJobCompany.CompanyId));
-        Assert.Equal(403, Status(result));
+        Assert.Equal(404, Status(result));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public class ApplicationOwnershipTests : IDisposable
         var ctx = TestJobCompany.RecruiterContext(_otherRecruiter, TestJobCompany.OtherCompanyId);
         var result = await ApplicationEndpoints.GetAllowedTransitionsForApplication(_app.Id, _db, ctx,
             TestJobCompany.ForCompany(TestJobCompany.CompanyId));
-        Assert.Equal(403, Status(result));
+        Assert.Equal(404, Status(result));
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public class ApplicationOwnershipTests : IDisposable
         var ctx = TestJobCompany.RecruiterContext(_otherRecruiter, TestJobCompany.OtherCompanyId);
         var result = await ApplicationEndpoints.DownloadCv("secret-cv.pdf", _db, _storage, ctx,
             TestJobCompany.ForCompany(TestJobCompany.CompanyId));
-        Assert.Equal(403, Status(result));
+        Assert.Equal(404, Status(result));
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public class ApplicationOwnershipTests : IDisposable
         var result = await ApplicationEndpoints.UpdateApplicationStatus(_app.Id,
             new UpdateStatusRequest("reviewed", "tampered"), _db, ctx,
             jobClient: TestJobCompany.ForCompany(TestJobCompany.CompanyId));
-        Assert.Equal(403, Status(result));
+        Assert.Equal(404, Status(result));
 
         var stored = _db.Applications.Single(a => a.Id == _app.Id);
         Assert.Equal(ApplicationStatus.Pending, stored.Status);

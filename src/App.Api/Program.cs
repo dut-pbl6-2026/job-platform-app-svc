@@ -130,6 +130,16 @@ builder.Services.AddHttpClient<NotifEmailClient>(client =>
     client.Timeout = TimeSpan.FromSeconds(10);
 });
 
+// Removes recruiters who lost access from their mail threads. Also a singleton so tests can run a cycle.
+builder.Services.AddSingleton<ThreadRevocationWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ThreadRevocationWorker>());
+
+// Recruiters of a company, from auth-svc. Collaboration writes that name another user fail closed without it.
+builder.Services.AddHttpClient<CompanyDirectoryClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(5);
+});
+
 // Auth config: RS256 access tokens from auth-svc, keys from its JWKS (Jwt__MetadataAddress). No shared secret.
 if (!builder.Environment.IsDevelopment())
 {
@@ -197,6 +207,8 @@ app.MapGet("/", () => Results.Ok(new { service = "application", version = "0.1.0
 
 app.MapApplicationEndpoints();
 app.MapEngagementEndpoints();
+app.MapCollaborationEndpoints();
+app.MapInterviewFeedbackEndpoints();
 app.MapInternalStatsEndpoints();
 app.MapInternalApplicationsEndpoints();
 
