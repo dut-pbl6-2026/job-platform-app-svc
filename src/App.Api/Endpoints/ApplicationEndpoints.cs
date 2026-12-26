@@ -210,6 +210,7 @@ public static class ApplicationEndpoints
                             ?? ctx.User.FindFirst("name")?.Value;
 
         var application = new Application(jobId, userId.Value, cvUrl, coverLetter, applicantName, applicantEmail);
+        application.SetJobSnapshot(job.Title, job.CompanyName, job.Location);
         db.Applications.Add(application);
         // Same SaveChanges as the application row: the event commits with the application or not at all.
         db.OutboxEvents.Add(ApplicationOutboxEvents.Submitted(application, job!.Title));
@@ -300,7 +301,10 @@ public static class ApplicationEndpoints
                 a.CvUrl,
                 a.CoverLetter,
                 a.CreatedAt,
-                a.UpdatedAt))
+                a.UpdatedAt,
+                a.JobTitle,
+                a.CompanyName,
+                a.JobLocation))
             .ToListAsync();
 
         return Results.Ok(new PaginatedResponse<ApplicationSummaryDto>(items, total, pageIndex + 1, pageSize));
@@ -372,7 +376,10 @@ public static class ApplicationEndpoints
                 app.CreatedAt,
                 app.UpdatedAt,
                 historyDtos,
-                nextAllowed));
+                nextAllowed,
+                app.JobTitle,
+                app.CompanyName,
+                app.JobLocation));
         }
 
         return Results.Ok(new RecruiterApplicationDetailDto(
@@ -392,7 +399,10 @@ public static class ApplicationEndpoints
             ParseDetail(app.ScoringJob?.ScoreDetail),
             app.ApplicantName,
             app.ApplicantEmail,
-            app.PipelineStageId));
+            app.PipelineStageId,
+            app.JobTitle,
+            app.CompanyName,
+            app.JobLocation));
     }
 
     /// <summary>
