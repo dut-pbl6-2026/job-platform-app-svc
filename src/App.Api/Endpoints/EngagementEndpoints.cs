@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Claims;
 using App.Api.Services;
+using App.Core;
 using App.Core.DTOs;
 using App.Core.Entities;
 using App.Infrastructure.Data;
@@ -11,11 +12,12 @@ namespace App.Api.Endpoints;
 /// <summary>
 /// Recruiter engagement: saved email templates, sending an email to one applicant, and interview
 /// scheduling with an iCalendar invite. Templates are private to their author; every application-bound
-/// action repeats the job-ownership check app-svc uses for status changes.
+/// action is authorized against the job's hiring team.
 /// </summary>
 public static class EngagementEndpoints
 {
     private const int SubjectMaxLength = 200;
+    private const int DeliveredSubjectMaxLength = 256;
     private const int EmailBodyMaxLength = 8000;
     private const int IcsMaxBytes = 256 * 1024;
 
@@ -200,9 +202,14 @@ public static class EngagementEndpoints
         if (application is null)
             return Results.NotFound(new { message = "Application not found." });
 
-        var (denied, job) = await ApplicationEndpoints.ResolveOwnedJobAsync(ctx, role, application.JobId, jobClient);
+        var (denied, job) = await RecruiterAccess.AuthorizeApplicationAsync(
+            ctx, role, db, jobClient, application.Id, application.JobId, write: true);
         if (denied is not null)
             return denied;
+
+        var (invalidKey, clientKey) = IdempotencyKeys.FromHeader(ctx, application.Id, userId.Value);
+        if (invalidKey is not null)
+            return invalidKey;
 
         if (string.IsNullOrWhiteSpace(application.ApplicantEmail))
             return Results.Conflict(new { message = "The applicant has no email address on record." });
@@ -221,12 +228,27 @@ public static class EngagementEndpoints
         };
         var subject = ReplacePlaceholders(request.Subject.Trim(), jobs);
         var body = ReplacePlaceholders(request.Body.Trim(), jobs);
+        if (subject.Length > DeliveredSubjectMaxLength)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["subject"] = [$"Subject cannot exceed {DeliveredSubjectMaxLength} characters once filled in."],
+            });
+        }
+
+        var participants = await ThreadAccess.ShareAsync(
+            ctx, db, job, application.JobId, application.Id,
+            IsRecruiter(role) ? (userId.Value, GetEmail(ctx)) : null);
 
         var dispatch = new EmailDispatch(
             application.ApplicantEmail!,
             subject,
             ToHtml(body),
-            body);
+            body,
+            IdempotencyKey: $"application-email-{clientKey ?? Guid.NewGuid().ToString("N")}",
+            ApplicationId: application.Id,
+            CompanyId: job?.CompanyId,
+            Participants: participants);
 
         var result = await email.SendAsync(dispatch, ctx.RequestAborted);
         if (!result.Sent)
@@ -234,17 +256,23 @@ public static class EngagementEndpoints
                 detail: result.Error ?? "The mail service could not send the message.",
                 statusCode: StatusCodes.Status502BadGateway);
 
-        return Results.Ok(new EmailSendResult(true, application.ApplicantEmail!));
+        return Results.Ok(new EmailSendResult(true, application.ApplicantEmail!, ThreadId: result.ThreadId));
     }
 
     // ── interviews ───────────────────────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Recruiters get every interview they may read in their company (<paramref name="mine"/> narrows it
+    /// to the ones they scheduled), candidates their own.
+    /// </summary>
     private static async Task<IResult> ListInterviews(
         DateTime? from,
         DateTime? to,
         Guid? jobId,
+        bool? mine,
         AppDbContext db,
-        HttpContext ctx)
+        HttpContext ctx,
+        JobServiceClient? jobClient)
     {
         var (userId, role) = GetInterviewIdentity(ctx);
         if (userId is null)
@@ -252,25 +280,47 @@ public static class EngagementEndpoints
 
         var query = db.Interviews.AsNoTracking();
 
-        if (role.Equals("Recruiter", StringComparison.OrdinalIgnoreCase))
-            query = query.Where(i => i.RecruiterId == userId.Value);
-        else if (!role.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+        if (RecruiterAccess.IsRecruiter(role))
+        {
+            var (denied, _, companyId) = RecruiterAccess.RequireRecruiter(ctx);
+            if (denied is not null)
+                return denied;
+
+            query = query.Where(i => i.CompanyId == companyId);
+            if (mine == true)
+                query = query.Where(i => i.RecruiterId == userId.Value);
+        }
+        else if (!RecruiterAccess.IsAdmin(role))
+        {
             query = query.Where(i => i.ApplicantId == userId.Value);
+        }
 
         if (from.HasValue)
         {
-            var start = ToUtc(from.Value);
+            var start = UtcTime.Normalize(from.Value);
             query = query.Where(i => i.StartsAtUtc >= start);
         }
 
         if (to.HasValue)
         {
-            var end = ToUtc(to.Value);
+            var end = UtcTime.Normalize(to.Value);
             query = query.Where(i => i.StartsAtUtc < end);
         }
 
         if (jobId.HasValue && jobId.Value != Guid.Empty)
             query = query.Where(i => i.JobId == jobId.Value);
+
+        if (RecruiterAccess.IsRecruiter(role))
+        {
+            var jobIds = await query.Select(i => i.JobId).Distinct().ToListAsync();
+            var (denied, visible) = await RecruiterAccess.VisibleJobsAsync(ctx, db, jobClient, jobIds);
+            if (denied is not null)
+                return denied;
+
+            var (readable, company, assigned) = visible!;
+            query = query.Where(i => readable.Contains(i.JobId)
+                                     || (company.Contains(i.JobId) && assigned.Contains(i.ApplicationId)));
+        }
 
         var rows = await query
             .OrderBy(i => i.StartsAtUtc)
@@ -280,7 +330,8 @@ public static class EngagementEndpoints
         return Results.Ok(rows.Select(i => i.ToDto()).ToList());
     }
 
-    private static async Task<IResult> GetInterview(Guid id, AppDbContext db, HttpContext ctx)
+    private static async Task<IResult> GetInterview(
+        Guid id, AppDbContext db, HttpContext ctx, JobServiceClient? jobClient)
     {
         var (userId, role) = GetInterviewIdentity(ctx);
         if (userId is null)
@@ -290,10 +341,8 @@ public static class EngagementEndpoints
         if (interview is null)
             return Results.NotFound(new { message = "Interview not found." });
 
-        if (!CanSeeInterview(interview, userId.Value, role))
-            return Forbidden("You are not a participant in this interview.");
-
-        return Results.Ok(interview.ToDto());
+        var (denied, _) = await AuthorizeInterviewAsync(ctx, db, jobClient, interview, userId.Value, role, write: false);
+        return denied ?? Results.Ok(interview.ToDto());
     }
 
     private static async Task<IResult> CreateInterview(
@@ -317,9 +366,21 @@ public static class EngagementEndpoints
         if (application is null)
             return Results.NotFound(new { message = "Application not found." });
 
-        var (denied, job) = await ApplicationEndpoints.ResolveOwnedJobAsync(ctx, role, application.JobId, jobClient);
+        var (denied, job) = await RecruiterAccess.AuthorizeApplicationAsync(
+            ctx, role, db, jobClient, application.Id, application.JobId, write: true);
         if (denied is not null)
             return denied;
+
+        var (invalidKey, clientKey) = IdempotencyKeys.FromHeader(ctx, userId.Value);
+        if (invalidKey is not null)
+            return invalidKey;
+
+        if (clientKey is not null)
+        {
+            var previous = await db.Interviews.FirstOrDefaultAsync(i => i.IdempotencyKey == clientKey);
+            if (previous is not null)
+                return await ReplayCreateAsync(ctx, role, db, job, email, previous, request);
+        }
 
         if (string.IsNullOrWhiteSpace(application.ApplicantEmail))
         {
@@ -351,7 +412,8 @@ public static class EngagementEndpoints
                 request.DurationMinutes,
                 ParseMode(request.Mode),
                 request.Location,
-                request.Notes);
+                request.Notes,
+                clientKey);
         }
         catch (ArgumentException ex)
         {
@@ -359,22 +421,61 @@ public static class EngagementEndpoints
         }
 
         db.Interviews.Add(interview);
-        await db.SaveChangesAsync();
-
-        var inviteSent = false;
-        string? inviteError = null;
-        if (request.SendInvite)
+        try
         {
-            var result = await SendInterviewMailAsync(email, interview, invite: true, ctx.RequestAborted);
-            inviteSent = result.Sent;
-            inviteError = result.Error;
-            interview.RecordInvite(result.Sent, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
+        catch (DbUpdateException) when (clientKey is not null)
+        {
+            // A concurrent retry with the same key saved first.
+            db.ChangeTracker.Clear();
+            var previous = await db.Interviews.FirstOrDefaultAsync(i => i.IdempotencyKey == clientKey);
+            if (previous is null)
+                throw;
+            return await ReplayCreateAsync(ctx, role, db, job, email, previous, request);
+        }
+
+        return await CreatedInterviewAsync(ctx, role, db, job, email, interview, request.SendInvite);
+    }
+
+    private static async Task<IResult> ReplayCreateAsync(
+        HttpContext ctx,
+        string role,
+        AppDbContext db,
+        JobDetails? job,
+        NotifEmailClient? email,
+        Interview previous,
+        CreateInterviewRequest request)
+    {
+        if (previous.ApplicationId != request.ApplicationId)
+        {
+            return Results.Conflict(new
+            {
+                message = $"This {IdempotencyKeys.HeaderName} was already used for another interview.",
+            });
+        }
+
+        var send = request.SendInvite && previous.Status == InterviewStatus.Scheduled;
+        return await CreatedInterviewAsync(ctx, role, db, job, email, previous, send);
+    }
+
+    private static async Task<IResult> CreatedInterviewAsync(
+        HttpContext ctx,
+        string role,
+        AppDbContext db,
+        JobDetails? job,
+        NotifEmailClient? email,
+        Interview interview,
+        bool sendInvite)
+    {
+        var result = sendInvite
+            ? await SendInterviewMailAsync(ctx, role, db, job, email, interview, invite: true)
+            : null;
+        await RecordInviteAsync(db, interview, result);
 
         return Results.Created(
             $"/api/interviews/{interview.Id}",
-            new InterviewCreatedDto(interview.ToDto(), inviteSent, inviteError));
+            new InterviewCreatedDto(interview.ToDto(), result?.Sent ?? false, result?.Error, result?.ThreadId));
     }
 
     private static async Task<IResult> RescheduleInterview(
@@ -382,7 +483,8 @@ public static class EngagementEndpoints
         RescheduleInterviewRequest request,
         AppDbContext db,
         HttpContext ctx,
-        NotifEmailClient? email)
+        NotifEmailClient? email,
+        JobServiceClient? jobClient)
     {
         var (userId, role) = GetInterviewIdentity(ctx);
         if (userId is null)
@@ -391,8 +493,9 @@ public static class EngagementEndpoints
         var interview = await db.Interviews.FirstOrDefaultAsync(i => i.Id == id);
         if (interview is null)
             return Results.NotFound(new { message = "Interview not found." });
-        if (!IsRecruiterOrAdmin(role) || interview.RecruiterId != userId.Value && !role.Equals("Admin", StringComparison.OrdinalIgnoreCase))
-            return Forbidden("Only the recruiter who scheduled this interview can change it.");
+        var (denied, job) = await AuthorizeInterviewAsync(ctx, db, jobClient, interview, userId.Value, role, write: true);
+        if (denied is not null)
+            return denied;
 
         var errors = ValidateSchedule(request.StartsAtUtc, request.DurationMinutes, interview.Mode.ToString());
         if (errors.Count > 0)
@@ -409,18 +512,13 @@ public static class EngagementEndpoints
 
         await db.SaveChangesAsync();
 
-        var sent = false;
-        string? error = null;
-        if (request.SendUpdate)
-        {
-            var result = await SendInterviewMailAsync(email, interview, invite: true, ctx.RequestAborted);
-            sent = result.Sent;
-            error = result.Error;
-            interview.RecordInvite(result.Sent, DateTime.UtcNow);
-            await db.SaveChangesAsync();
-        }
+        var result = request.SendUpdate
+            ? await SendInterviewMailAsync(ctx, role, db, job, email, interview, invite: true)
+            : null;
+        await RecordInviteAsync(db, interview, result);
 
-        return Results.Ok(new InterviewCreatedDto(interview.ToDto(), sent, error));
+        return Results.Ok(new InterviewCreatedDto(
+            interview.ToDto(), result?.Sent ?? false, result?.Error, result?.ThreadId));
     }
 
     private static async Task<IResult> CancelInterview(
@@ -428,7 +526,8 @@ public static class EngagementEndpoints
         CancelInterviewRequest? request,
         AppDbContext db,
         HttpContext ctx,
-        NotifEmailClient? email)
+        NotifEmailClient? email,
+        JobServiceClient? jobClient)
     {
         var (userId, role) = GetInterviewIdentity(ctx);
         if (userId is null)
@@ -437,8 +536,9 @@ public static class EngagementEndpoints
         var interview = await db.Interviews.FirstOrDefaultAsync(i => i.Id == id);
         if (interview is null)
             return Results.NotFound(new { message = "Interview not found." });
-        if (!IsRecruiterOrAdmin(role) || interview.RecruiterId != userId.Value && !role.Equals("Admin", StringComparison.OrdinalIgnoreCase))
-            return Forbidden("Only the recruiter who scheduled this interview can cancel it.");
+        var (denied, job) = await AuthorizeInterviewAsync(ctx, db, jobClient, interview, userId.Value, role, write: true);
+        if (denied is not null)
+            return denied;
 
         try
         {
@@ -451,20 +551,17 @@ public static class EngagementEndpoints
 
         await db.SaveChangesAsync();
 
-        var sent = false;
-        string? error = null;
-        if (request?.SendUpdate ?? true)
-        {
-            var result = await SendInterviewMailAsync(email, interview, invite: false, ctx.RequestAborted);
-            sent = result.Sent;
-            error = result.Error;
-        }
+        var result = request?.SendUpdate ?? true
+            ? await SendInterviewMailAsync(ctx, role, db, job, email, interview, invite: false)
+            : null;
 
-        return Results.Ok(new InterviewCreatedDto(interview.ToDto(), sent, error));
+        return Results.Ok(new InterviewCreatedDto(
+            interview.ToDto(), result?.Sent ?? false, result?.Error, result?.ThreadId));
     }
 
     /// <summary>GET /api/interviews/{id}/ics — participants download the event file directly.</summary>
-    private static async Task<IResult> DownloadIcs(Guid id, AppDbContext db, HttpContext ctx)
+    private static async Task<IResult> DownloadIcs(
+        Guid id, AppDbContext db, HttpContext ctx, JobServiceClient? jobClient)
     {
         var (userId, role) = GetInterviewIdentity(ctx);
         if (userId is null)
@@ -474,8 +571,9 @@ public static class EngagementEndpoints
         if (interview is null)
             return Results.NotFound(new { message = "Interview not found." });
 
-        if (!CanSeeInterview(interview, userId.Value, role))
-            return Forbidden("You are not a participant in this interview.");
+        var (denied, _) = await AuthorizeInterviewAsync(ctx, db, jobClient, interview, userId.Value, role, write: false);
+        if (denied is not null)
+            return denied;
 
         var content = interview.Status == InterviewStatus.Cancelled
             ? IcsBuilder.BuildCancellation(interview)
@@ -495,11 +593,24 @@ public static class EngagementEndpoints
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────
 
+    /// <summary>Keeps the outcome of the invite or update just attempted, so the recruiter sees a failure later.</summary>
+    private static async Task RecordInviteAsync(AppDbContext db, Interview interview, EmailDispatchResult? result)
+    {
+        if (result is null)
+            return;
+
+        interview.RecordInvite(result.Sent, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+    }
+
     private static async Task<EmailDispatchResult> SendInterviewMailAsync(
+        HttpContext ctx,
+        string role,
+        AppDbContext db,
+        JobDetails? job,
         NotifEmailClient? email,
         Interview interview,
-        bool invite,
-        CancellationToken ct)
+        bool invite)
     {
         if (email is null || !email.Enabled)
             return EmailDispatchResult.Failed("Email delivery is not configured.");
@@ -512,6 +623,8 @@ public static class EngagementEndpoints
             : changed
                 ? $"Thay đổi lịch phỏng vấn: {interview.JobTitle}"
                 : $"Thư mời phỏng vấn: {interview.JobTitle}";
+        if (subject.Length > DeliveredSubjectMaxLength)
+            subject = subject[..DeliveredSubjectMaxLength];
         var greeting = string.IsNullOrWhiteSpace(interview.ApplicantName)
             ? "Xin chào,"
             : $"Xin chào {interview.ApplicantName},";
@@ -545,21 +658,49 @@ public static class EngagementEndpoints
         if (System.Text.Encoding.UTF8.GetByteCount(ics) > IcsMaxBytes)
             return EmailDispatchResult.Failed("The calendar attachment is too large.");
 
+        var (userId, _) = ApplicationEndpoints.GetIdentity(ctx);
+        var participants = await ThreadAccess.ShareAsync(
+            ctx, db, job, interview.JobId, interview.ApplicationId,
+            IsRecruiter(role) && userId is { } senderId ? (senderId, GetEmail(ctx)) : null,
+            interview.RecruiterId);
+
         var dispatch = new EmailDispatch(
             interview.ApplicantEmail,
             subject,
             ToHtml(text),
             text,
             $"invite-{interview.Id}.ics",
-            ics);
+            ics,
+            IdempotencyKey: $"interview-{(invite ? "invite" : "cancel")}-{interview.Id}-{interview.Sequence}",
+            ApplicationId: interview.ApplicationId,
+            CompanyId: interview.CompanyId == Guid.Empty ? null : interview.CompanyId,
+            Participants: participants);
 
-        return await email.SendAsync(dispatch, ct);
+        return await email.SendAsync(dispatch, ctx.RequestAborted);
     }
 
-    private static bool CanSeeInterview(Interview interview, Guid userId, string role) =>
-        role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
-        || interview.ApplicantId == userId
-        || interview.RecruiterId == userId;
+    /// <summary>The candidate may read; changes and colleagues' reads follow the job's hiring team.</summary>
+    private static async Task<(IResult? Denied, JobDetails? Job)> AuthorizeInterviewAsync(
+        HttpContext ctx,
+        AppDbContext db,
+        JobServiceClient? jobClient,
+        Interview interview,
+        Guid userId,
+        string role,
+        bool write)
+    {
+        if (!write && interview.ApplicantId == userId)
+            return (null, null);
+        if (!IsRecruiterOrAdmin(role))
+        {
+            return (Forbidden(write
+                ? "Only recruiters can change an interview."
+                : "You are not a participant in this interview."), null);
+        }
+
+        return await RecruiterAccess.AuthorizeApplicationAsync(
+            ctx, role, db, jobClient, interview.ApplicationId, interview.JobId, write, "Interview not found.");
+    }
 
     private static (Guid? UserId, string Role) GetInterviewIdentity(HttpContext ctx) =>
         ApplicationEndpoints.GetIdentity(ctx);
@@ -577,13 +718,6 @@ public static class EngagementEndpoints
     private static bool IsRecruiterOrAdmin(string role) =>
         IsRecruiter(role) || role.Equals("Admin", StringComparison.OrdinalIgnoreCase);
 
-    private static DateTime ToUtc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
-    };
-
     private static InterviewMode ParseMode(string mode) =>
         Enum.TryParse<InterviewMode>(mode, ignoreCase: true, out var parsed) ? parsed : InterviewMode.Online;
 
@@ -597,7 +731,7 @@ public static class EngagementEndpoints
     private static Dictionary<string, string[]> ValidateSchedule(DateTime startsAtUtc, int durationMinutes, string mode)
     {
         var errors = new Dictionary<string, string[]>();
-        var start = ToUtc(startsAtUtc);
+        var start = UtcTime.Normalize(startsAtUtc);
 
         if (start <= DateTime.UtcNow.AddMinutes(-5))
             errors["startsAtUtc"] = ["The interview must be scheduled in the future."];

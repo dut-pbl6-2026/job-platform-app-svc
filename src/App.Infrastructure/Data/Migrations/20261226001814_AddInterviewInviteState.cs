@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace App.Infrastructure.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class AddInterviewSequenceAndInviteState : Migration
+    public partial class AddInterviewInviteState : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -22,17 +22,6 @@ namespace App.Infrastructure.Data.Migrations
                 table: "interviews",
                 type: "timestamp with time zone",
                 nullable: true);
-
-            migrationBuilder.AddColumn<int>(
-                name: "Sequence",
-                table: "interviews",
-                type: "integer",
-                nullable: false,
-                defaultValue: 0);
-
-            // Cancellations were always written with SEQUENCE:1. Keep that for existing rows so a
-            // downloaded .ics of an old cancellation does not go back to 0.
-            migrationBuilder.Sql("UPDATE interviews SET \"Sequence\" = 1 WHERE \"Status\" = 'Cancelled';");
         }
 
         /// <inheritdoc />
@@ -44,10 +33,6 @@ namespace App.Infrastructure.Data.Migrations
 
             migrationBuilder.DropColumn(
                 name: "InviteSentAtUtc",
-                table: "interviews");
-
-            migrationBuilder.DropColumn(
-                name: "Sequence",
                 table: "interviews");
         }
     }

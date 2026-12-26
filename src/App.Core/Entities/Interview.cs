@@ -56,11 +56,11 @@ public class Interview : Entity
     /// <summary>Stable UID shared by the invite and the cancellation, as RFC 5545 requires.</summary>
     public string CalendarUid { get; private set; } = string.Empty;
 
-    /// <summary>
-    /// RFC 5545 SEQUENCE: 0 for the first invite, raised by each new time and by the cancellation, so a
-    /// calendar replaces the event it already holds instead of ignoring the newer copy.
-    /// </summary>
+    /// <summary>RFC 5545 SEQUENCE: calendars ignore an update unless it increases.</summary>
     public int Sequence { get; private set; }
+
+    /// <summary>Hash of the client's Idempotency-Key, so a retried create returns this row.</summary>
+    public string? IdempotencyKey { get; private set; }
 
     /// <summary>When the latest invite or update reached the mail service. Null: never sent, or not recorded.</summary>
     public DateTime? InviteSentAtUtc { get; private set; }
@@ -86,7 +86,8 @@ public class Interview : Entity
         int durationMinutes,
         InterviewMode mode,
         string? location,
-        string? notes)
+        string? notes,
+        string? idempotencyKey = null)
     {
         if (applicationId == Guid.Empty)
             throw new ArgumentException("ApplicationId is required.", nameof(applicationId));
@@ -115,8 +116,9 @@ public class Interview : Entity
         RecruiterId = recruiterId;
         RecruiterName = TrimTo(recruiterName, NameMaxLength);
         RecruiterEmail = recruiterEmail.Trim();
-        StartsAtUtc = NormalizeUtc(startsAtUtc);
+        StartsAtUtc = UtcTime.Normalize(startsAtUtc);
         DurationMinutes = durationMinutes;
+        IdempotencyKey = idempotencyKey;
         Mode = mode;
         Location = TrimTo(location, LocationMaxLength);
         Notes = TrimTo(notes, NotesMaxLength);
@@ -141,12 +143,12 @@ public class Interview : Entity
     {
         if (sent)
         {
-            InviteSentAtUtc = NormalizeUtc(atUtc);
+            InviteSentAtUtc = UtcTime.Normalize(atUtc);
             InviteFailedAtUtc = null;
         }
         else
         {
-            InviteFailedAtUtc = NormalizeUtc(atUtc);
+            InviteFailedAtUtc = UtcTime.Normalize(atUtc);
         }
         Touch();
     }
@@ -158,22 +160,15 @@ public class Interview : Entity
         if (durationMinutes is < MinDurationMinutes or > MaxDurationMinutes)
             throw new ArgumentOutOfRangeException(nameof(durationMinutes));
 
-        var start = NormalizeUtc(startsAtUtc);
-        // The same time again (re-sending the invite) is the same event, not a new version of it.
-        if (start != StartsAtUtc || durationMinutes != DurationMinutes)
-            Sequence++;
+        var start = UtcTime.Normalize(startsAtUtc);
+        if (start == StartsAtUtc && durationMinutes == DurationMinutes)
+            return;
 
         StartsAtUtc = start;
         DurationMinutes = durationMinutes;
+        Sequence++;
         Touch();
     }
-
-    private static DateTime NormalizeUtc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
-    };
 
     private static string? TrimTo(string? value, int maxLength)
     {

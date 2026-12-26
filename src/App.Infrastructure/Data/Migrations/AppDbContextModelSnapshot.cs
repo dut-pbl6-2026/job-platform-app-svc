@@ -22,6 +22,68 @@ namespace App.Infrastructure.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("App.Core.Entities.ActivityEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("ApplicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FromValue")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SubjectUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ToValue")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubjectId")
+                        .HasDatabaseName("IX_activity_events_subject_id");
+
+                    b.HasIndex("ApplicationId", "CreatedAt")
+                        .HasDatabaseName("IX_activity_events_application_created");
+
+                    b.HasIndex("JobId", "CreatedAt")
+                        .HasDatabaseName("IX_activity_events_job_created");
+
+                    b.ToTable("activity_events", (string)null);
+                });
+
             modelBuilder.Entity("App.Core.Entities.Application", b =>
                 {
                     b.Property<Guid>("Id")
@@ -54,6 +116,9 @@ namespace App.Infrastructure.Data.Migrations
                     b.Property<Guid>("JobId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("PipelineStageId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("RecruiterNotes")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -80,6 +145,9 @@ namespace App.Infrastructure.Data.Migrations
                     b.HasIndex("JobId")
                         .HasDatabaseName("IX_applications_job_id");
 
+                    b.HasIndex("PipelineStageId")
+                        .HasDatabaseName("IX_applications_pipeline_stage_id");
+
                     b.HasIndex("Status")
                         .HasDatabaseName("IX_applications_status");
 
@@ -88,6 +156,134 @@ namespace App.Infrastructure.Data.Migrations
                         .HasDatabaseName("IX_applications_job_applicant_unique");
 
                     b.ToTable("applications", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.ApplicationAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssignedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_application_assignments_user_id");
+
+                    b.HasIndex("ApplicationId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_application_assignments_application_user_unique");
+
+                    b.ToTable("application_assignments", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.ApplicationNote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EditedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ParentNoteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId")
+                        .HasDatabaseName("IX_application_notes_author_id");
+
+                    b.HasIndex("ParentNoteId")
+                        .HasDatabaseName("IX_application_notes_parent_note_id");
+
+                    b.HasIndex("ApplicationId", "CreatedAt")
+                        .HasDatabaseName("IX_application_notes_application_created");
+
+                    b.ToTable("application_notes", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.ChecklistItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DoneAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DoneBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDone")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskId")
+                        .HasDatabaseName("IX_checklist_items_task_id");
+
+                    b.ToTable("checklist_items", (string)null);
                 });
 
             modelBuilder.Entity("App.Core.Entities.EmailTemplate", b =>
@@ -128,6 +324,81 @@ namespace App.Infrastructure.Data.Migrations
                     b.ToTable("email_templates", (string)null);
                 });
 
+            modelBuilder.Entity("App.Core.Entities.HiringTeam", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId")
+                        .HasDatabaseName("IX_hiring_teams_company_id");
+
+                    b.HasIndex("JobId")
+                        .HasDatabaseName("IX_hiring_teams_job_id");
+
+                    b.ToTable("hiring_teams", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.HiringTeamMember", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AddedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("HiringTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_hiring_team_members_user_id");
+
+                    b.HasIndex("HiringTeamId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_hiring_team_members_team_user_unique");
+
+                    b.ToTable("hiring_team_members", (string)null);
+                });
+
             modelBuilder.Entity("App.Core.Entities.Interview", b =>
                 {
                     b.Property<Guid>("Id")
@@ -162,6 +433,10 @@ namespace App.Infrastructure.Data.Migrations
 
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("integer");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<DateTime?>("InviteFailedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -226,6 +501,13 @@ namespace App.Infrastructure.Data.Migrations
                     b.HasIndex("ApplicationId")
                         .HasDatabaseName("IX_interviews_application_id");
 
+                    b.HasIndex("CompanyId")
+                        .HasDatabaseName("IX_interviews_company_id");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_interviews_idempotency_key_unique");
+
                     b.HasIndex("RecruiterId")
                         .HasDatabaseName("IX_interviews_recruiter_id");
 
@@ -233,6 +515,83 @@ namespace App.Infrastructure.Data.Migrations
                         .HasDatabaseName("IX_interviews_starts_at");
 
                     b.ToTable("interviews", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.InterviewFeedback", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Competencies")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("InterviewId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("Recommendation")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InterviewId", "AuthorId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_interview_feedback_interview_author_unique");
+
+                    b.ToTable("interview_feedback", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.NoteMention", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MentionedUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("NoteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("NotifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MentionedUserId")
+                        .HasDatabaseName("IX_note_mentions_mentioned_user_id");
+
+                    b.HasIndex("NoteId", "MentionedUserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_note_mentions_note_user_unique");
+
+                    b.ToTable("note_mentions", (string)null);
                 });
 
             modelBuilder.Entity("App.Core.Entities.OutboxEvent", b =>
@@ -283,6 +642,126 @@ namespace App.Infrastructure.Data.Migrations
                         .HasDatabaseName("IX_outbox_events_is_published_created_at");
 
                     b.ToTable("outbox_events", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.PipelineStage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_pipeline_stages_job_name_unique");
+
+                    b.HasIndex("JobId", "SortOrder")
+                        .HasDatabaseName("IX_pipeline_stages_job_sort");
+
+                    b.ToTable("pipeline_stages", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.RecruiterTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ApplicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssigneeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime?>("DueAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Priority")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime?>("RemindedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid?>("TemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicationId")
+                        .HasDatabaseName("IX_recruiter_tasks_application_id");
+
+                    b.HasIndex("AssigneeId")
+                        .HasDatabaseName("IX_recruiter_tasks_assignee_id");
+
+                    b.HasIndex("JobId")
+                        .HasDatabaseName("IX_recruiter_tasks_job_id");
+
+                    b.HasIndex("Status", "DueAtUtc")
+                        .HasDatabaseName("IX_recruiter_tasks_status_due");
+
+                    b.ToTable("recruiter_tasks", (string)null);
                 });
 
             modelBuilder.Entity("App.Core.Entities.ScoringJob", b =>
@@ -338,6 +817,104 @@ namespace App.Infrastructure.Data.Migrations
                     b.ToTable("scoring_jobs", (string)null);
                 });
 
+            modelBuilder.Entity("App.Core.Entities.StageChecklistTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("StageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId")
+                        .HasDatabaseName("IX_stage_checklist_templates_job_id");
+
+                    b.ToTable("stage_checklist_templates", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.StageChecklistTemplateItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("CreatesTask")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("DueOffsetDays")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TemplateId")
+                        .HasDatabaseName("IX_stage_checklist_template_items_template_id");
+
+                    b.ToTable("stage_checklist_template_items", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.StageTaskRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicationId", "TemplateId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_stage_task_runs_application_template_unique");
+
+                    b.ToTable("stage_task_runs", (string)null);
+                });
+
             modelBuilder.Entity("App.Core.Entities.StatusHistory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -376,6 +953,131 @@ namespace App.Infrastructure.Data.Migrations
                     b.ToTable("status_history", (string)null);
                 });
 
+            modelBuilder.Entity("App.Core.Entities.ThreadParticipantGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("NextAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("RevokeRequestedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId")
+                        .HasDatabaseName("IX_thread_participant_grants_job_id");
+
+                    b.HasIndex("RevokeRequestedAtUtc")
+                        .HasDatabaseName("IX_thread_participant_grants_pending")
+                        .HasFilter("\"RevokeRequestedAtUtc\" IS NOT NULL");
+
+                    b.HasIndex("ApplicationId", "UserId", "Email")
+                        .IsUnique()
+                        .HasDatabaseName("IX_thread_participant_grants_unique");
+
+                    b.ToTable("thread_participant_grants", (string)null);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.Application", b =>
+                {
+                    b.HasOne("App.Core.Entities.PipelineStage", null)
+                        .WithMany()
+                        .HasForeignKey("PipelineStageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("App.Core.Entities.ApplicationAssignment", b =>
+                {
+                    b.HasOne("App.Core.Entities.Application", "Application")
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Application");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.ApplicationNote", b =>
+                {
+                    b.HasOne("App.Core.Entities.Application", "Application")
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Application");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.ChecklistItem", b =>
+                {
+                    b.HasOne("App.Core.Entities.RecruiterTask", "Task")
+                        .WithMany("Checklist")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Task");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.HiringTeamMember", b =>
+                {
+                    b.HasOne("App.Core.Entities.HiringTeam", "HiringTeam")
+                        .WithMany("Members")
+                        .HasForeignKey("HiringTeamId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("HiringTeam");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.InterviewFeedback", b =>
+                {
+                    b.HasOne("App.Core.Entities.Interview", "Interview")
+                        .WithMany()
+                        .HasForeignKey("InterviewId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Interview");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.NoteMention", b =>
+                {
+                    b.HasOne("App.Core.Entities.ApplicationNote", "Note")
+                        .WithMany("Mentions")
+                        .HasForeignKey("NoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Note");
+                });
+
             modelBuilder.Entity("App.Core.Entities.ScoringJob", b =>
                 {
                     b.HasOne("App.Core.Entities.Application", "Application")
@@ -385,6 +1087,26 @@ namespace App.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Application");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.StageChecklistTemplateItem", b =>
+                {
+                    b.HasOne("App.Core.Entities.StageChecklistTemplate", "Template")
+                        .WithMany("Items")
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Template");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.StageTaskRun", b =>
+                {
+                    b.HasOne("App.Core.Entities.Application", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("App.Core.Entities.StatusHistory", b =>
@@ -403,6 +1125,26 @@ namespace App.Infrastructure.Data.Migrations
                     b.Navigation("ScoringJob");
 
                     b.Navigation("StatusHistories");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.ApplicationNote", b =>
+                {
+                    b.Navigation("Mentions");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.HiringTeam", b =>
+                {
+                    b.Navigation("Members");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.RecruiterTask", b =>
+                {
+                    b.Navigation("Checklist");
+                });
+
+            modelBuilder.Entity("App.Core.Entities.StageChecklistTemplate", b =>
+                {
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

@@ -47,7 +47,7 @@ public class NotifEmailClient
 
             using var response = await _http.SendAsync(request, ct);
             if (response.IsSuccessStatusCode)
-                return EmailDispatchResult.Success;
+                return EmailDispatchResult.Queued(await ReadThreadIdAsync(response, ct));
 
             var detail = await response.Content.ReadAsStringAsync(ct);
             _logger.LogWarning(
@@ -63,6 +63,54 @@ public class NotifEmailClient
             return EmailDispatchResult.Failed("The mail service could not be reached.");
         }
     }
+
+    /// <summary>Takes addresses off an application's thread. False means it did not happen.</summary>
+    public async Task<bool> RevokeParticipantsAsync(
+        Guid applicationId, IReadOnlyCollection<string> emails, CancellationToken ct = default)
+    {
+        if (!Enabled)
+            return false;
+
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post, $"{_baseUrl}/api/internal/email/participants/revoke")
+            {
+                Content = JsonContent.Create(new { applicationId, emails }, options: JsonOptions),
+            };
+            request.Headers.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _internalToken);
+
+            using var response = await _http.SendAsync(request, ct);
+            if (response.IsSuccessStatusCode)
+                return true;
+
+            _logger.LogWarning(
+                "notif-svc refused a participant revocation: HTTP {Status}.", (int)response.StatusCode);
+            return false;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "notif-svc revocation call failed.");
+            return false;
+        }
+    }
+
+    private static async Task<Guid?> ReadThreadIdAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            var body = await response.Content.ReadFromJsonAsync<QueuedResponse>(JsonOptions, ct);
+            return body?.ThreadId;
+        }
+        catch (JsonException)
+        {
+            // The message is accepted either way; only the thread link is unknown.
+            return null;
+        }
+    }
+
+    private sealed record QueuedResponse(Guid? ThreadId);
 }
 
 /// <summary>One outgoing message. <see cref="IcsContent"/> is attached as text/calendar when present.</summary>
@@ -72,10 +120,14 @@ public sealed record EmailDispatch(
     string Html,
     string Text,
     string? IcsFileName = null,
-    string? IcsContent = null);
+    string? IcsContent = null,
+    string? IdempotencyKey = null,
+    Guid? ApplicationId = null,
+    Guid? CompanyId = null,
+    IReadOnlyList<string>? Participants = null);
 
-public sealed record EmailDispatchResult(bool Sent, string? Error)
+public sealed record EmailDispatchResult(bool Sent, string? Error, Guid? ThreadId = null)
 {
-    public static readonly EmailDispatchResult Success = new(true, null);
+    public static EmailDispatchResult Queued(Guid? threadId) => new(true, null, threadId);
     public static EmailDispatchResult Failed(string error) => new(false, error);
 }

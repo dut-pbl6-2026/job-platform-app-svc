@@ -16,7 +16,23 @@ public record EmailTemplateRequest(string Name, string Subject, string Body);
 /// <summary>Body for POST /api/applications/{id}/email. Null reply-to uses the recruiter's own address.</summary>
 public record SendApplicationEmailRequest(string Subject, string Body);
 
-public record EmailSendResult(bool Sent, string Recipient, string? Error = null);
+public record EmailSendResult(bool Sent, string Recipient, string? Error = null, Guid? ThreadId = null);
+
+public record InterviewFeedbackRequest(
+    IReadOnlyList<CompetencyScore>? Competencies,
+    string? Notes,
+    string? Recommendation);
+
+public record InterviewFeedbackDto(
+    Guid Id,
+    Guid InterviewId,
+    Guid AuthorId,
+    string? AuthorName,
+    IReadOnlyList<CompetencyScore> Competencies,
+    string? Notes,
+    string Recommendation,
+    DateTime CreatedAt,
+    DateTime UpdatedAt);
 
 public record InterviewDto(
     Guid Id,
@@ -62,7 +78,11 @@ public record RescheduleInterviewRequest(
 
 public record CancelInterviewRequest(bool SendUpdate = true);
 
-public record InterviewCreatedDto(InterviewDto Interview, bool InviteSent, string? InviteError = null);
+public record InterviewCreatedDto(
+    InterviewDto Interview,
+    bool InviteSent,
+    string? InviteError = null,
+    Guid? EmailThreadId = null);
 
 public static class InterviewMapping
 {
