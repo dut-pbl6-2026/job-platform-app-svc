@@ -140,6 +140,8 @@ public class ApplicationOutboxWriteTests : IDisposable
         var envelope = JsonSerializer.Deserialize<EventEnvelope<ApplicationSubmittedEvent>>(row.Payload, KafkaJson.Options)!;
         Assert.Equal(TestJobCompany.Title, envelope.Payload.JobTitle);
         Assert.Equal(_applicantId, envelope.Payload.ApplicantId);
+        // notif-svc mails the job's recruiter, so the event names them.
+        Assert.Equal(TestJobCompany.PosterId, envelope.Payload.RecruiterId);
     }
 
     [Fact]
