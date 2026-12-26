@@ -471,6 +471,7 @@ public static class EngagementEndpoints
         var result = sendInvite
             ? await SendInterviewMailAsync(ctx, role, db, job, email, interview, invite: true)
             : null;
+        await RecordInviteAsync(db, interview, result);
 
         return Results.Created(
             $"/api/interviews/{interview.Id}",
@@ -514,6 +515,7 @@ public static class EngagementEndpoints
         var result = request.SendUpdate
             ? await SendInterviewMailAsync(ctx, role, db, job, email, interview, invite: true)
             : null;
+        await RecordInviteAsync(db, interview, result);
 
         return Results.Ok(new InterviewCreatedDto(
             interview.ToDto(), result?.Sent ?? false, result?.Error, result?.ThreadId));
@@ -591,6 +593,16 @@ public static class EngagementEndpoints
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────
 
+    /// <summary>Keeps the outcome of the invite or update just attempted, so the recruiter sees a failure later.</summary>
+    private static async Task RecordInviteAsync(AppDbContext db, Interview interview, EmailDispatchResult? result)
+    {
+        if (result is null)
+            return;
+
+        interview.RecordInvite(result.Sent, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+    }
+
     private static async Task<EmailDispatchResult> SendInterviewMailAsync(
         HttpContext ctx,
         string role,
@@ -604,9 +616,13 @@ public static class EngagementEndpoints
             return EmailDispatchResult.Failed("Email delivery is not configured.");
 
         var when = InterviewTimeFormatter.ForEmail(interview.StartsAtUtc);
-        var subject = invite
-            ? $"Thư mời phỏng vấn: {interview.JobTitle}"
-            : $"Huỷ lịch phỏng vấn: {interview.JobTitle}";
+        // A later version of the same event (new time) is announced as a change, not as a first invite.
+        var changed = invite && interview.Sequence > 0;
+        var subject = !invite
+            ? $"Huỷ lịch phỏng vấn: {interview.JobTitle}"
+            : changed
+                ? $"Thay đổi lịch phỏng vấn: {interview.JobTitle}"
+                : $"Thư mời phỏng vấn: {interview.JobTitle}";
         if (subject.Length > DeliveredSubjectMaxLength)
             subject = subject[..DeliveredSubjectMaxLength];
         var greeting = string.IsNullOrWhiteSpace(interview.ApplicantName)
@@ -616,9 +632,11 @@ public static class EngagementEndpoints
         var lines = new List<string>
         {
             greeting,
-            invite
-                ? "Chúng tôi trân trọng mời bạn tham dự buổi phỏng vấn cho vị trí dưới đây."
-                : "Buổi phỏng vấn dưới đây đã được huỷ. Vui lòng liên hệ nhà tuyển dụng nếu bạn cần sắp xếp lại.",
+            !invite
+                ? "Buổi phỏng vấn dưới đây đã được huỷ. Vui lòng liên hệ nhà tuyển dụng nếu bạn cần sắp xếp lại."
+                : changed
+                    ? "Lịch phỏng vấn cho vị trí dưới đây đã được đổi. Thời gian mới như sau."
+                    : "Chúng tôi trân trọng mời bạn tham dự buổi phỏng vấn cho vị trí dưới đây.",
             $"Vị trí: {interview.JobTitle}",
             $"Thời gian: {when} (dự kiến {interview.DurationMinutes} phút)",
             $"Hình thức: {ModeLabel(interview.Mode)}",

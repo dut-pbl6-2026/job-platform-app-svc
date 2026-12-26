@@ -183,6 +183,8 @@ public class AppDbContext : DbContext
                 .HasMaxLength(16)
                 .IsRequired();
             e.Property(x => x.CalendarUid).HasMaxLength(Interview.UidMaxLength).IsRequired();
+            e.Property(x => x.InviteSentAtUtc);
+            e.Property(x => x.InviteFailedAtUtc);
             e.Property(x => x.CreatedAt).IsRequired();
             e.Property(x => x.UpdatedAt).IsRequired();
 
