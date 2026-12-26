@@ -47,6 +47,7 @@ public record RecruiterApplicationDetailDto(
     JsonElement? ScoreDetail = null,
     string? ApplicantName = null,
     string? ApplicantEmail = null,
+    Guid? PipelineStageId = null,
     string? JobTitle = null,
     string? CompanyName = null,
     string? Location = null
@@ -84,7 +85,8 @@ public record RecruiterApplicationSummaryDto(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     string? ApplicantName = null,
-    string? ApplicantEmail = null
+    string? ApplicantEmail = null,
+    Guid? PipelineStageId = null
 );
 
 public record StatusHistoryDto(

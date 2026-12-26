@@ -64,7 +64,7 @@ public class ApplicationContractTests
         var recruiter = PropertyNames(typeof(RecruiterApplicationDetailDto));
 
         Assert.Equal(
-            recruiter.Where(n => n is not ("RecruiterNotes" or "Score" or "ScoreStatus" or "ScoreDetail" or "ApplicantName" or "ApplicantEmail")),
+            recruiter.Where(n => n is not ("RecruiterNotes" or "Score" or "ScoreStatus" or "ScoreDetail" or "ApplicantName" or "ApplicantEmail" or "PipelineStageId")),
             applicant);
     }
 
