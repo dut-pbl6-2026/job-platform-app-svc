@@ -123,6 +123,7 @@ public class ApplicationApiIntegrationTests : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Contains("not accepting applications", body.GetProperty("message").GetString());
+        Assert.Equal("JOB_NOT_ACCEPTING_APPLICATIONS", body.GetProperty("errorCode").GetString());
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -212,7 +213,7 @@ public class ApplicationApiIntegrationTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(body.EnumerateObject().Select(p => p.Name).ToHashSet().SetEquals(
-            new[] { "id", "message", "previous_status", "status", "next_allowed_statuses" }));
+            new[] { "id", "message", "previous_status", "status", "next_allowed_statuses", "cancelled_interviews" }));
         Assert.Equal("pending", body.GetProperty("previous_status").GetString());
         Assert.Equal("reviewed", body.GetProperty("status").GetString());
     }

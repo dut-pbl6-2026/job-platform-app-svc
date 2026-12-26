@@ -1,4 +1,5 @@
 using App.Api.Services;
+using Microsoft.Extensions.Configuration;
 using App.Core.Interfaces;
 using App.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +26,9 @@ public class ApplicationApiFactory : WebApplicationFactory<Program>
 
     /// <summary>Fake ai-svc. Scoring runs only when a test calls the worker, never in the background.</summary>
     public FakeResumeScoringClient ScoringClient { get; } = new();
+
+    /// <summary>Fake notif-svc. Null keeps the real client, which is not configured and sends nothing.</summary>
+    public Func<HttpRequestMessage, HttpResponseMessage>? MailResponder { get; set; }
 
     /// <summary>Fake auth-svc member directory; tests add the colleagues they name.</summary>
     public FakeCompanyDirectory CompanyDirectory { get; } = new();
@@ -60,6 +64,21 @@ public class ApplicationApiFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IResumeScoringClient>();
             services.AddSingleton<IResumeScoringClient>(ScoringClient);
+
+            if (MailResponder is not null)
+            {
+                services.RemoveAll<NotifEmailClient>();
+                services.AddSingleton(new NotifEmailClient(
+                    new HttpClient(new ResponderHandler(req => MailResponder(req))),
+                    new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                        .AddInMemoryCollection(new Dictionary<string, string?>
+                        {
+                            ["NOTIF_SERVICE_URL"] = "http://notif.test",
+                            ["NOTIF_INTERNAL_TOKEN"] = "test-token",
+                        })
+                        .Build(),
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<NotifEmailClient>.Instance));
+            }
         });
     }
 
@@ -71,4 +90,11 @@ public class ApplicationApiFactory : WebApplicationFactory<Program>
             try { Directory.Delete(_storageDir, true); } catch { }
         }
     }
+}
+
+/// <summary>Answers every request with the given function, synchronously.</summary>
+internal sealed class ResponderHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Task.FromResult(respond(request));
 }

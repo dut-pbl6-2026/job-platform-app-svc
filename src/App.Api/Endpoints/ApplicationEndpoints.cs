@@ -97,6 +97,25 @@ public static class ApplicationEndpoints
         Results.Json(new { message }, statusCode: 403);
 
     /// <summary>
+    /// Stable codes in the 409 bodies of POST /api/applications, so a client can tell a closed job
+    /// from a second application without parsing the message.
+    /// </summary>
+    public static class ApplyErrorCodes
+    {
+        public const string JobNotAcceptingApplications = "JOB_NOT_ACCEPTING_APPLICATIONS";
+        public const string AlreadyApplied = "ALREADY_APPLIED";
+    }
+
+    // Both duplicate checks (the lookup and the unique index on a concurrent submit) answer the same way.
+    private static IResult AlreadyAppliedConflict() =>
+        Results.Conflict(new
+        {
+            status = 409,
+            errorCode = ApplyErrorCodes.AlreadyApplied,
+            message = "Bạn đã ứng tuyển vào công việc này trước đó (409 Conflict)."
+        });
+
+    /// <summary>
     /// POST /api/applications
     /// Submits a job application with multipart form data (job_id, cover_letter, cv_file).
     /// Prevents duplicate applications per user per job (returns 409 Conflict).
@@ -161,6 +180,7 @@ public static class ApplicationEndpoints
             return Results.Conflict(new
             {
                 status = 409,
+                errorCode = ApplyErrorCodes.JobNotAcceptingApplications,
                 message = $"This job is not accepting applications (status: {job.Status})."
             });
         }
@@ -169,11 +189,7 @@ public static class ApplicationEndpoints
         var alreadyApplied = await db.Applications.AnyAsync(a => a.JobId == jobId && a.ApplicantId == userId.Value);
         if (alreadyApplied)
         {
-            return Results.Conflict(new
-            {
-                status = 409,
-                message = "Bạn đã ứng tuyển vào công việc này trước đó (409 Conflict)."
-            });
+            return AlreadyAppliedConflict();
         }
 
         string cvUrl;
@@ -210,11 +226,7 @@ public static class ApplicationEndpoints
             var fileName = Path.GetFileName(cvUrl);
             await storage.DeleteCvAsync(fileName);
 
-            return Results.Conflict(new
-            {
-                status = 409,
-                message = "Bạn đã ứng tuyển vào công việc này trước đó (409 Conflict)."
-            });
+            return AlreadyAppliedConflict();
         }
         catch (Exception)
         {
@@ -630,7 +642,8 @@ public static class ApplicationEndpoints
         UpdateStatusRequest req,
         AppDbContext db,
         HttpContext ctx,
-        JobServiceClient? jobClient = null)
+        JobServiceClient? jobClient = null,
+        NotifEmailClient? email = null)
     {
         var (userId, role) = GetIdentity(ctx);
         if (userId is null)
@@ -672,7 +685,7 @@ public static class ApplicationEndpoints
         if (application is null)
             return Results.NotFound(new { message = "Application not found." });
 
-        var (denied, _) = await RecruiterAccess.AuthorizeApplicationAsync(
+        var (denied, job) = await RecruiterAccess.AuthorizeApplicationAsync(
             ctx, role, db, jobClient, application.Id, application.JobId, write: true);
         if (denied is not null) return denied;
 
@@ -703,6 +716,16 @@ public static class ApplicationEndpoints
         var jobTitle = await ResolveJobTitleAsync(jobClient, application.JobId);
         db.OutboxEvents.Add(ApplicationOutboxEvents.StatusChanged(application, previousStatus.ToString(), userId.Value, jobTitle));
 
+        // A rejected candidate has no interview ahead: call off the upcoming ones in the same save.
+        var now = DateTime.UtcNow;
+        var calledOff = newStatus == ApplicationStatus.Rejected
+            ? await db.Interviews
+                .Where(i => i.ApplicationId == application.Id && i.Status == InterviewStatus.Scheduled && i.StartsAtUtc > now)
+                .ToListAsync()
+            : [];
+        foreach (var interview in calledOff)
+            interview.Cancel();
+
         try
         {
             await db.SaveChangesAsync();
@@ -722,10 +745,16 @@ public static class ApplicationEndpoints
                 statusCode: StatusCodes.Status500InternalServerError);
         }
 
+        // The cancellation .ics removes the event from the candidate's calendar. Best-effort: the
+        // interview is cancelled even when the mail cannot be sent.
+        foreach (var interview in calledOff)
+            await EngagementEndpoints.SendInterviewMailAsync(ctx, role, db, job, email, interview, invite: false);
+
         return Results.Ok(new
         {
             id = application.Id,
             message = "Trạng thái ứng tuyển đã được cập nhật thành công.",
+            cancelled_interviews = calledOff.Count,
             previous_status = previousStatus.ToString().ToLowerInvariant(),
             status = application.Status.ToString().ToLowerInvariant(),
             next_allowed_statuses = application.GetAllowedTransitions().Select(s => s.ToString().ToLowerInvariant()).ToList()
