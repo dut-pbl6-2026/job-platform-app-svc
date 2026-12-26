@@ -123,6 +123,7 @@ public class ApplicationApiIntegrationTests : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Contains("not accepting applications", body.GetProperty("message").GetString());
+        Assert.Equal("JOB_NOT_ACCEPTING_APPLICATIONS", body.GetProperty("errorCode").GetString());
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
