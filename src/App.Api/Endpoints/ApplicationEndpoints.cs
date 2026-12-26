@@ -97,6 +97,25 @@ public static class ApplicationEndpoints
         Results.Json(new { message }, statusCode: 403);
 
     /// <summary>
+    /// Stable codes in the 409 bodies of POST /api/applications, so a client can tell a closed job
+    /// from a second application without parsing the message.
+    /// </summary>
+    public static class ApplyErrorCodes
+    {
+        public const string JobNotAcceptingApplications = "JOB_NOT_ACCEPTING_APPLICATIONS";
+        public const string AlreadyApplied = "ALREADY_APPLIED";
+    }
+
+    // Both duplicate checks (the lookup and the unique index on a concurrent submit) answer the same way.
+    private static IResult AlreadyAppliedConflict() =>
+        Results.Conflict(new
+        {
+            status = 409,
+            errorCode = ApplyErrorCodes.AlreadyApplied,
+            message = "Bạn đã ứng tuyển vào công việc này trước đó (409 Conflict)."
+        });
+
+    /// <summary>
     /// POST /api/applications
     /// Submits a job application with multipart form data (job_id, cover_letter, cv_file).
     /// Prevents duplicate applications per user per job (returns 409 Conflict).
@@ -161,6 +180,7 @@ public static class ApplicationEndpoints
             return Results.Conflict(new
             {
                 status = 409,
+                errorCode = ApplyErrorCodes.JobNotAcceptingApplications,
                 message = $"This job is not accepting applications (status: {job.Status})."
             });
         }
@@ -169,11 +189,7 @@ public static class ApplicationEndpoints
         var alreadyApplied = await db.Applications.AnyAsync(a => a.JobId == jobId && a.ApplicantId == userId.Value);
         if (alreadyApplied)
         {
-            return Results.Conflict(new
-            {
-                status = 409,
-                message = "Bạn đã ứng tuyển vào công việc này trước đó (409 Conflict)."
-            });
+            return AlreadyAppliedConflict();
         }
 
         string cvUrl;
@@ -209,11 +225,7 @@ public static class ApplicationEndpoints
             var fileName = Path.GetFileName(cvUrl);
             await storage.DeleteCvAsync(fileName);
 
-            return Results.Conflict(new
-            {
-                status = 409,
-                message = "Bạn đã ứng tuyển vào công việc này trước đó (409 Conflict)."
-            });
+            return AlreadyAppliedConflict();
         }
         catch (Exception)
         {
