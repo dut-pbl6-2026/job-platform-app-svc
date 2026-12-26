@@ -18,7 +18,7 @@ namespace App.Tests;
 /// in-memory database, job-svc is replaced by a fake responder, and dev header auth is enabled so tests
 /// can act as a user, recruiter or admin through HTTP headers.
 /// </summary>
-public sealed class ApplicationApiFactory : WebApplicationFactory<Program>
+public class ApplicationApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _databaseName = "ApiIntegration_" + Guid.NewGuid();
     private readonly string _storageDir = Path.Combine(Path.GetTempPath(), "app_api_it_" + Guid.NewGuid());
@@ -29,6 +29,9 @@ public sealed class ApplicationApiFactory : WebApplicationFactory<Program>
 
     /// <summary>Fake notif-svc. Null keeps the real client, which is not configured and sends nothing.</summary>
     public Func<HttpRequestMessage, HttpResponseMessage>? MailResponder { get; set; }
+
+    /// <summary>Fake auth-svc member directory; tests add the colleagues they name.</summary>
+    public FakeCompanyDirectory CompanyDirectory { get; } = new();
 
     public ApplicationApiFactory(Func<HttpRequestMessage, HttpResponseMessage>? jobResponder = null)
     {
@@ -55,6 +58,9 @@ public sealed class ApplicationApiFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<JobServiceClient>();
             services.AddSingleton(TestJobCompany.WithResponder(_jobResponder));
+
+            services.RemoveAll<CompanyDirectoryClient>();
+            services.AddSingleton(CompanyDirectory.CreateClient());
 
             services.RemoveAll<IResumeScoringClient>();
             services.AddSingleton<IResumeScoringClient>(ScoringClient);

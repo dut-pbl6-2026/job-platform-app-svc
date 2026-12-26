@@ -78,53 +78,6 @@ public static class ApplicationEndpoints
     }
 
     /// <summary>
-    /// Recruiters may act only on jobs owned by their company: the JWT company_id claim must equal
-    /// the job's CompanyId from job-svc. Admins are not restricted. Fails closed: a recruiter without a
-    /// company claim, a missing job-svc client, or a failed lookup is denied. Returns null when allowed.
-    /// </summary>
-    internal static async Task<IResult?> EnsureRecruiterOwnsJobAsync(
-        HttpContext ctx, string role, Guid jobId, JobServiceClient? jobClient)
-    {
-        var (denied, _) = await ResolveOwnedJobAsync(ctx, role, jobId, jobClient);
-        return denied;
-    }
-
-    /// <summary>
-    /// Ownership check that also returns the resolved job, so a caller that needs the title or company
-    /// (interviews, email) does not pay for a second job-svc lookup.
-    /// </summary>
-    internal static async Task<(IResult? Denied, JobDetails? Job)> ResolveOwnedJobAsync(
-        HttpContext ctx, string role, Guid jobId, JobServiceClient? jobClient)
-    {
-        if (role.Equals("Admin", StringComparison.OrdinalIgnoreCase))
-        {
-            // Admins are never restricted by company. The job read is best-effort: callers that need the
-            // title (interviews) get it when available, and an admin action is not blocked by job-svc.
-            if (jobClient is null)
-                return (null, null);
-
-            var (adminStatus, adminJob) = await jobClient.GetJobAsync(jobId, ctx.RequestAborted);
-            return (null, adminStatus == JobLookupStatus.Found ? adminJob : null);
-        }
-
-        var companyClaim = ctx.User.FindFirst("company_id")?.Value;
-        if (!Guid.TryParse(companyClaim, out var recruiterCompanyId) || recruiterCompanyId == Guid.Empty)
-            return (ForbiddenResult("Your account is not linked to a company."), null);
-
-        if (jobClient is null)
-            return (Results.Problem(detail: "Job ownership cannot be verified right now.", statusCode: StatusCodes.Status503ServiceUnavailable), null);
-
-        var (status, job) = await jobClient.GetJobAsync(jobId, ctx.RequestAborted);
-        return status switch
-        {
-            JobLookupStatus.Found when job!.CompanyId == recruiterCompanyId => (null, job),
-            JobLookupStatus.Found => (ForbiddenResult("You can only access applications for jobs from your company."), null),
-            JobLookupStatus.NotFound => (Results.NotFound(new { message = "Job not found." }), null),
-            _ => (Results.Problem(detail: "Job ownership cannot be verified right now.", statusCode: StatusCodes.Status503ServiceUnavailable), null),
-        };
-    }
-
-    /// <summary>
     /// Job title for application event payloads. Best-effort: empty when job-svc cannot resolve the job,
     /// so a status change is never blocked by job-svc.
     /// </summary>
@@ -374,7 +327,8 @@ public static class ApplicationEndpoints
 
         if (!isOwner && role.Equals("Recruiter", StringComparison.OrdinalIgnoreCase))
         {
-            var denied = await EnsureRecruiterOwnsJobAsync(ctx, role, app.JobId, jobClient);
+            var (denied, _) = await RecruiterAccess.ResolveApplicationAsync(
+                ctx, db, jobClient, app.Id, app.JobId, write: false);
             if (denied is not null) return denied;
         }
 
@@ -425,7 +379,8 @@ public static class ApplicationEndpoints
             nextAllowed,
             ParseDetail(app.ScoringJob?.ScoreDetail),
             app.ApplicantName,
-            app.ApplicantEmail));
+            app.ApplicantEmail,
+            app.PipelineStageId));
     }
 
     /// <summary>
@@ -460,7 +415,8 @@ public static class ApplicationEndpoints
 
         if (!isOwner && role.Equals("Recruiter", StringComparison.OrdinalIgnoreCase))
         {
-            var denied = await EnsureRecruiterOwnsJobAsync(ctx, role, app.JobId, jobClient);
+            var (denied, _) = await RecruiterAccess.ResolveApplicationAsync(
+                ctx, db, jobClient, app.Id, app.JobId, write: false);
             if (denied is not null) return denied;
         }
 
@@ -505,7 +461,8 @@ public static class ApplicationEndpoints
 
         if (!isOwner && role.Equals("Recruiter", StringComparison.OrdinalIgnoreCase))
         {
-            var denied = await EnsureRecruiterOwnsJobAsync(ctx, role, app.JobId, jobClient);
+            var (denied, _) = await RecruiterAccess.ResolveApplicationAsync(
+                ctx, db, jobClient, app.Id, app.JobId, write: false);
             if (denied is not null) return denied;
         }
 
@@ -567,8 +524,19 @@ public static class ApplicationEndpoints
         if (!isRecruiterOrAdmin)
             return ForbiddenResult("Only recruiters or administrators can view job applications.");
 
-        var jobDenied = await EnsureRecruiterOwnsJobAsync(ctx, role, jobId, jobClient);
-        if (jobDenied is not null) return jobDenied;
+        // Set when the caller sees only the applications assigned to them.
+        List<Guid>? assignedOnly = null;
+        if (!RecruiterAccess.IsAdmin(role))
+        {
+            var (jobDenied, scope) = await RecruiterAccess.ResolveJobAsync(ctx, db, jobClient, jobId);
+            if (jobDenied is not null) return jobDenied;
+
+            if (!scope!.Access.CanReadAll)
+            {
+                assignedOnly = await RecruiterAccess.AssignedApplicationsAsync(db, scope, ctx.RequestAborted);
+                if (assignedOnly.Count == 0) return RecruiterAccess.NotOnTeam();
+            }
+        }
 
         var pageNumber = page ?? PageRules.DefaultPage;
         var pageSize = size ?? PageRules.DefaultSize;
@@ -581,6 +549,8 @@ public static class ApplicationEndpoints
         var pageIndex = pageNumber - 1;
 
         var query = db.Applications.AsNoTracking().Where(a => a.JobId == jobId);
+        if (assignedOnly is not null)
+            query = query.Where(a => assignedOnly.Contains(a.Id));
 
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -616,6 +586,7 @@ public static class ApplicationEndpoints
                 Score = a.ScoringJob!.Score,
                 a.ApplicantName,
                 a.ApplicantEmail,
+                a.PipelineStageId,
             })
             .ToListAsync();
 
@@ -632,7 +603,8 @@ public static class ApplicationEndpoints
                 r.CreatedAt,
                 r.UpdatedAt,
                 r.ApplicantName,
-                r.ApplicantEmail))
+                r.ApplicantEmail,
+                r.PipelineStageId))
             .ToList();
 
         return Results.Ok(new PaginatedResponse<RecruiterApplicationSummaryDto>(items, total, pageIndex + 1, pageSize));
@@ -691,8 +663,9 @@ public static class ApplicationEndpoints
         if (application is null)
             return Results.NotFound(new { message = "Application not found." });
 
-        var jobDenied = await EnsureRecruiterOwnsJobAsync(ctx, role, application.JobId, jobClient);
-        if (jobDenied is not null) return jobDenied;
+        var (denied, job) = await RecruiterAccess.AuthorizeApplicationAsync(
+            ctx, role, db, jobClient, application.Id, application.JobId, write: true);
+        if (denied is not null) return denied;
 
         var previousStatus = application.Status;
 
@@ -753,7 +726,7 @@ public static class ApplicationEndpoints
         // The cancellation .ics removes the event from the candidate's calendar. Best-effort: the
         // interview is cancelled even when the mail cannot be sent.
         foreach (var interview in calledOff)
-            await EngagementEndpoints.SendInterviewMailAsync(email, interview, invite: false, ctx.RequestAborted);
+            await EngagementEndpoints.SendInterviewMailAsync(ctx, role, db, job, email, interview, invite: false);
 
         return Results.Ok(new
         {
@@ -782,7 +755,8 @@ public static class ApplicationEndpoints
         if (userId is null)
             return UnauthorizedResult();
 
-        var sanitizedFileName = Path.GetFileName(fileName);
+        // Windows separators are folded first so that every host reduces the name the same way.
+        var sanitizedFileName = Path.GetFileName(fileName.Replace('\\', '/'));
         if (string.IsNullOrWhiteSpace(sanitizedFileName))
             return Results.NotFound(new { message = "CV file not found." });
 
@@ -803,7 +777,8 @@ public static class ApplicationEndpoints
 
         if (!isOwner && role.Equals("Recruiter", StringComparison.OrdinalIgnoreCase))
         {
-            var denied = await EnsureRecruiterOwnsJobAsync(ctx, role, application.JobId, jobClient);
+            var (denied, _) = await RecruiterAccess.ResolveApplicationAsync(
+                ctx, db, jobClient, application.Id, application.JobId, write: false, "CV file not found.");
             if (denied is not null) return denied;
         }
 

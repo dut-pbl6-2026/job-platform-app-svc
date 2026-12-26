@@ -51,9 +51,9 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
   `AddInterviewsAndEmailTemplates`.
 - `interviews."Sequence"` is the RFC 5545 SEQUENCE: 0 on the invite, +1 for each new time and for the
   cancellation, on the same UID. `PUT /api/interviews/{id}` with the same time and `sendUpdate` re-sends
-  the invite without raising it (the recruiter's "Gửi lại"); a new time is mailed as "Thay đổi lịch phỏng vấn".
+  the invite without raising it (the recruiter's "Gửi lại"; notif-svc de-duplicates per interview and SEQUENCE, so this only recovers a send that did not reach it); a new time is mailed as "Thay đổi lịch phỏng vấn".
   `InviteSentAtUtc` / `InviteFailedAtUtc` record the latest invite or update; the DTO exposes `inviteSentAt`
-  and `inviteFailed`. Rows from before migration `AddInterviewSequenceAndInviteState` have neither.
+  and `inviteFailed`. Rows from before migration `AddInterviewInviteState` have neither.
 - Applications now snapshot `ApplicantName` / `ApplicantEmail` from the verified token at submission.
   The gateway forwards `X-User-Email` / `X-User-Name` (percent-encoded) to dev-auth services; production
   reads the JWT `email` and `full_name` claims. Older rows are backfilled by the demo seed.
