@@ -382,6 +382,31 @@ public static class EngagementEndpoints
                 return await ReplayCreateAsync(ctx, role, db, job, email, previous, request);
         }
 
+        // Only an application still in the recruiter's hands can be invited: never a rejected,
+        // hired or cancelled candidate.
+        if (application.Status is not (ApplicationStatus.Pending or ApplicationStatus.Reviewed or ApplicationStatus.Shortlisted))
+        {
+            return Results.Conflict(new
+            {
+                errorCode = "APPLICATION_NOT_INTERVIEWABLE",
+                message = $"An application in '{application.Status}' status cannot be invited to an interview.",
+            });
+        }
+
+        // Several rounds may be booked ahead, but never two at the same time: a second click must
+        // not send a second invite. A check, not a constraint: two parallel requests can still
+        // both pass.
+        var startsAt = request.StartsAtUtc.ToUniversalTime();
+        if (await db.Interviews.AnyAsync(i => i.ApplicationId == application.Id
+                && i.Status == InterviewStatus.Scheduled && i.StartsAtUtc == startsAt))
+        {
+            return Results.Conflict(new
+            {
+                errorCode = "INTERVIEW_ALREADY_SCHEDULED",
+                message = "This application already has an interview at that time. Reschedule or cancel it instead.",
+            });
+        }
+
         if (string.IsNullOrWhiteSpace(application.ApplicantEmail))
         {
             return Results.Conflict(new
@@ -603,7 +628,7 @@ public static class EngagementEndpoints
         await db.SaveChangesAsync();
     }
 
-    private static async Task<EmailDispatchResult> SendInterviewMailAsync(
+    internal static async Task<EmailDispatchResult> SendInterviewMailAsync(
         HttpContext ctx,
         string role,
         AppDbContext db,
