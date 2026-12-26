@@ -111,17 +111,31 @@ public class InterviewStatusRulesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_second_upcoming_interview_is_refused()
+    public async Task A_second_invite_for_the_same_time_is_refused()
+    {
+        var client = Recruiter();
+        var applicationId = await SeedApplicationAsync(ApplicationStatus.Reviewed);
+        var startsAt = new DateTime(DateTime.UtcNow.Year + 1, 3, 1, 9, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(HttpStatusCode.Created, (await ScheduleAsync(client, applicationId, startsAt)).StatusCode);
+
+        var second = await ScheduleAsync(client, applicationId, startsAt);
+
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal("INTERVIEW_ALREADY_SCHEDULED", await ErrorCodeAsync(second));
+        Assert.Single(_mails);
+    }
+
+    [Fact]
+    public async Task A_later_round_can_be_booked_ahead()
     {
         var client = Recruiter();
         var applicationId = await SeedApplicationAsync(ApplicationStatus.Reviewed);
         Assert.Equal(HttpStatusCode.Created, (await ScheduleAsync(client, applicationId)).StatusCode);
 
-        var second = await ScheduleAsync(client, applicationId, DateTime.UtcNow.AddDays(5));
+        var second = await ScheduleAsync(client, applicationId, DateTime.UtcNow.AddDays(30));
 
-        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
-        Assert.Equal("INTERVIEW_ALREADY_SCHEDULED", await ErrorCodeAsync(second));
-        Assert.Single(_mails);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal(2, _mails.Count);
     }
 
     [Fact]

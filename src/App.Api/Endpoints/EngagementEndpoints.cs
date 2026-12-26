@@ -393,17 +393,17 @@ public static class EngagementEndpoints
             });
         }
 
-        // One upcoming interview per application: a second click must not send a second invite.
-        // Reschedule the existing one, or cancel it first. A check, not a constraint: two parallel
-        // requests can still both pass.
-        var now = DateTime.UtcNow;
+        // Several rounds may be booked ahead, but never two at the same time: a second click must
+        // not send a second invite. A check, not a constraint: two parallel requests can still
+        // both pass.
+        var startsAt = request.StartsAtUtc.ToUniversalTime();
         if (await db.Interviews.AnyAsync(i => i.ApplicationId == application.Id
-                && i.Status == InterviewStatus.Scheduled && i.StartsAtUtc > now))
+                && i.Status == InterviewStatus.Scheduled && i.StartsAtUtc == startsAt))
         {
             return Results.Conflict(new
             {
                 errorCode = "INTERVIEW_ALREADY_SCHEDULED",
-                message = "This application already has an upcoming interview. Reschedule or cancel it instead.",
+                message = "This application already has an interview at that time. Reschedule or cancel it instead.",
             });
         }
 
