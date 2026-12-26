@@ -1,12 +1,39 @@
 # job-platform-app-svc
-.NET Web API App — part of **Vietnam Job Platform** (`pbl6`) under [`dut-pbl6-2026`](https://github.com/dut-pbl6-2026).
-- Tech: .NET Web API App
-- Branch flow: `feature/* → main` (see job-platform-docs/.github/git-strategy.md)
-- Jira PBL6 skid.atlassian.net, Master plan docs/master-plan.md
-- TM: TM1 Hoai, TM2 Thanh, TM3 Chi Bao, TM4 Khoa
 
-## Health, logging & code quality
-- `GET /health` - static liveness (`{"status":"ok","service":"..."}`).
-- `GET /health/ready` - readiness with short-timeout dependency checks: database (503 when unreachable), Kafka (degraded, only when `KAFKA_BOOTSTRAP_SERVERS` is set).
-- Logging: Serilog, compact JSON on the console outside Development, request logging, `Service` + `CorrelationId` properties. `X-Correlation-Id` is reused if sent (and well-formed), otherwise generated, and always echoed in the response. Headers and bodies are never logged.
-- SonarCloud (optional): CI runs `dotnet-sonarscanner` only when the `SONAR_TOKEN` secret is available (skipped on fork PRs). Optional repo variables `SONAR_ORGANIZATION` (default `dut-pbl6-2026`) and `SONAR_PROJECT_KEY` (default `dut-pbl6-2026_job-platform-app-svc`).
+Application service for the Vietnam Job Platform: job applications, CV storage and scoring, interviews and candidate email. .NET 10, port 5004.
+
+## Run
+
+Prerequisites: `mise`, PostgreSQL (from the infra stack), and `GITHUB_TOKEN` with `read:packages` for NuGet restore.
+
+```bash
+mise trust && mise install
+# export the variables below, then:
+dotnet run --project src/App.Api -- migrate
+mise run run          # http://localhost:5004/health
+```
+
+## Test
+
+```bash
+mise run build && mise run test && mise run format
+mise run ef-check
+```
+
+Tests need PostgreSQL on `localhost:5432` (`postgres`/`postgres`), or set `TEST_POSTGRES`.
+
+## Configuration
+
+The service reads environment variables only; it does not load `.env`. `mise run sync-env` (bash, with the infra repo cloned next to this one) writes `.env` with the dev values.
+
+| Variable | Notes |
+|---|---|
+| `DATABASE_URL_APP` | Required outside Development |
+| `Jwt__MetadataAddress` | Required outside Development. auth-svc discovery URL |
+
+Other settings (internal tokens, CV path, scoring, email): see [AGENTS.md](AGENTS.md).
+
+## More
+
+- Full stack: [job-platform-infra](https://github.com/dut-pbl6-2026/job-platform-infra#readme)
+- Specification: [job-platform-docs](https://github.com/dut-pbl6-2026/job-platform-docs)
