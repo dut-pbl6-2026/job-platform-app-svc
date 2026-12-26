@@ -10,16 +10,16 @@ namespace App.Api.Services;
 /// </summary>
 public static class IcsBuilder
 {
-    private const string ProductId = "-//JobPlatform//Interview//VI";
+    private const string ProductId = "-//Vialo//Interview//VI";
     private const string DateFormat = "yyyyMMdd'T'HHmmss'Z'";
 
     public static string BuildInvite(Interview interview) =>
-        Build(interview, method: "REQUEST", status: "CONFIRMED", sequence: 0);
+        Build(interview, method: "REQUEST", status: "CONFIRMED");
 
     public static string BuildCancellation(Interview interview) =>
-        Build(interview, method: "CANCEL", status: "CANCELLED", sequence: 1);
+        Build(interview, method: "CANCEL", status: "CANCELLED");
 
-    private static string Build(Interview interview, string method, string status, int sequence)
+    private static string Build(Interview interview, string method, string status)
     {
         var description = BuildDescription(interview);
         var lines = new List<string>
@@ -31,7 +31,8 @@ public static class IcsBuilder
             $"METHOD:{method}",
             "BEGIN:VEVENT",
             $"UID:{Escape(interview.CalendarUid)}",
-            $"DTSTAMP:{DateTime.UtcNow.ToString(DateFormat)}",
+            // The last change, not the clock, so a retried email is byte-for-byte the same.
+            $"DTSTAMP:{interview.UpdatedAt.ToString(DateFormat)}",
             $"DTSTART:{interview.StartsAtUtc.ToString(DateFormat)}",
             $"DTEND:{interview.EndsAtUtc.ToString(DateFormat)}",
             $"SUMMARY:{Escape($"Phỏng vấn: {interview.JobTitle}")}",
@@ -53,7 +54,7 @@ public static class IcsBuilder
             $"ATTENDEE;CN={Escape(attendeeName)};ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:{interview.ApplicantEmail}");
 
         lines.Add($"STATUS:{status}");
-        lines.Add($"SEQUENCE:{sequence}");
+        lines.Add($"SEQUENCE:{interview.Sequence}");
         lines.Add("END:VEVENT");
         lines.Add("END:VCALENDAR");
 

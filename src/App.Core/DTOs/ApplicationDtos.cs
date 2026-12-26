@@ -43,7 +43,8 @@ public record RecruiterApplicationDetailDto(
     IReadOnlyList<string>? NextAllowedStatuses = null,
     JsonElement? ScoreDetail = null,
     string? ApplicantName = null,
-    string? ApplicantEmail = null
+    string? ApplicantEmail = null,
+    Guid? PipelineStageId = null
 );
 
 public record ApplicationSummaryDto(
@@ -70,7 +71,8 @@ public record RecruiterApplicationSummaryDto(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     string? ApplicantName = null,
-    string? ApplicantEmail = null
+    string? ApplicantEmail = null,
+    Guid? PipelineStageId = null
 );
 
 public record StatusHistoryDto(
