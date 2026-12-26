@@ -76,7 +76,7 @@ public class JobServiceClient
 
             return (JobLookupStatus.Found, new JobDetails(
                 payload.CompanyId, status, payload.Title ?? string.Empty, payload.RecruiterId, payload.CompanyOwnerId,
-                payload.CompanyName, payload.Location));
+                payload.CompanyName, payload.Location, payload.TakenDown));
         }
         catch (Exception ex)
         {
@@ -87,7 +87,7 @@ public class JobServiceClient
 
     private sealed record JobResponse(
         Guid CompanyId, string? Status, string? Title, Guid RecruiterId, Guid CompanyOwnerId,
-        string? CompanyName, string? Location);
+        string? CompanyName, string? Location, bool? TakenDown);
 }
 
 public enum JobLookupStatus
@@ -100,6 +100,8 @@ public enum JobLookupStatus
 /// <summary>
 /// Job data as known to job-svc. <see cref="Status"/> mirrors job-svc's JobStatus names.
 /// <see cref="RecruiterId"/> posted the job; <see cref="CompanyOwnerId"/> is Company.CreatedBy.
+/// <see cref="TakenDown"/> is true for a Deleted job an admin took down (it can be restored), and null when
+/// job-svc does not say.
 /// </summary>
 public sealed record JobDetails(
     Guid CompanyId,
@@ -108,7 +110,8 @@ public sealed record JobDetails(
     Guid RecruiterId = default,
     Guid CompanyOwnerId = default,
     string? CompanyName = null,
-    string? Location = null);
+    string? Location = null,
+    bool? TakenDown = null);
 
 public enum JobStatus
 {

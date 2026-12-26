@@ -273,6 +273,13 @@ public class ApplicationEntityTests
     private static Application NewApplicationAt(ApplicationStatus status)
     {
         var app = new Application(Guid.NewGuid(), Guid.NewGuid(), "/cv.pdf");
+        if (status == ApplicationStatus.Cancelled)
+        {
+            // Only the system reaches Cancelled, when the job is deleted.
+            app.CancelBecauseJobRemoved();
+            return app;
+        }
+
         var recruiterId = Guid.NewGuid();
         var path = status switch
         {

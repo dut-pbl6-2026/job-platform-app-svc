@@ -5,6 +5,7 @@ using App.Api.Endpoints;
 using App.Api.Middleware;
 using App.Api.Observability;
 using App.Api.Services;
+using App.Api.Workers;
 using App.Core.Interfaces;
 using App.Infrastructure.Data;
 using App.Infrastructure.Services;
@@ -117,6 +118,10 @@ builder.Services.AddHttpClient<JobServiceClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(5);
 });
+
+// A deleted job cancels the applications still waiting on it (job-events, own consumer group).
+builder.Services.AddScoped<JobRemovalService>();
+builder.Services.AddHostedService<JobEventsConsumer>();
 
 // Recruiter email and interview invites leave through notif-svc, which owns SMTP. A missing URL or
 // shared token disables sending (interviews are still saved and the API reports inviteSent=false).
