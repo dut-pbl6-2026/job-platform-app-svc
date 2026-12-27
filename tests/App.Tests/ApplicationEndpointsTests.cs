@@ -504,6 +504,25 @@ public class ApplicationEndpointsTests : IDisposable
         Assert.IsAssignableFrom<IContentTypeHttpResult>(result);
     }
 
+    // The URL ends in .pdf/.doc/.docx, which a CDN caches by default: without this header one allowed
+    // download would leave a copy served to anyone holding the URL.
+    [Theory]
+    [InlineData("User")]
+    [InlineData("Recruiter")]
+    public async Task DownloadCv_Allowed_ForbidsSharedCaching(string role)
+    {
+        using var stream = new MemoryStream("%PDF-1.4 Content of CV"u8.ToArray());
+        var cvUrl = await _storage.SaveCvAsync(stream, "my_cv.pdf", "application/pdf");
+        _db.Applications.Add(new Application(_jobId, _applicantId, cvUrl));
+        await _db.SaveChangesAsync();
+        var ctx = BuildContext(role == "User" ? _applicantId : _recruiterId, role);
+
+        var result = await ApplicationEndpoints.DownloadCv(Path.GetFileName(cvUrl), _db, _storage, ctx, _jobClient);
+
+        Assert.IsAssignableFrom<IContentTypeHttpResult>(result);
+        Assert.Equal("private, no-store", ctx.Response.Headers.CacheControl.ToString());
+    }
+
     [Fact]
     public async Task DownloadCv_OtherUser_Returns403Forbidden()
     {

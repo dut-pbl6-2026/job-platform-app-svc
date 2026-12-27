@@ -810,6 +810,9 @@ public static class ApplicationEndpoints
         if (result is null)
             return Results.NotFound(new { message = "CV file not found." });
 
+        // The URL ends in .pdf/.doc/.docx, which Cloudflare caches by default: it would hand the copy left
+        // by one allowed download to anyone holding the URL, without asking this endpoint again.
+        ctx.Response.Headers.CacheControl = "private, no-store";
         return Results.File(
             result.Value.Stream,
             contentType: result.Value.ContentType,

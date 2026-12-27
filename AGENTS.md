@@ -22,7 +22,7 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
 - `GET /api/applications/job/{jobId}` - Recruiter views applications submitted for their job.
 - `PUT /api/applications/{id}/status` - Recruiter updates application status following the status flow state machine (`pending -> reviewed -> shortlisted -> accepted`, with `rejected` at any non-terminal stage, terminal states: `accepted`, `rejected`, `cancelled`), optionally updating recruiter notes, and appends to status_history.
 - `cancelled` is set only by the system: `JobEventsConsumer` reads job-svc's `job-events` (group `KAFKA_GROUP_APP_JOBS`, default `app-svc-jobs`) and, on `job.deleted` for a job deleted for good (not an admin takedown, which can be restored), cancels its pending, reviewed and shortlisted applications, calls off their upcoming interviews and emails the candidate through `application.status_changed`. Deletions older than 24 hours cancel without email.
-- `GET /api/applications/cv/{fileName}` - Secure file download/streaming for CV files.
+- `GET /api/applications/cv/{fileName}` - Secure file download/streaming for CV files. Always `Cache-Control: private, no-store`: the URL ends in a file extension that Cloudflare caches by default.
 - `GET /health` - Service healthcheck returning `{"status":"ok","service":"application"}`.
 - `GET /health/ready` - database (503 when unreachable) and, when `KAFKA_BOOTSTRAP_SERVERS` is set, Kafka (degraded).
 
