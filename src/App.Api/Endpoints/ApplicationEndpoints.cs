@@ -98,12 +98,14 @@ public static class ApplicationEndpoints
 
     /// <summary>
     /// Stable codes in the 409 bodies of POST /api/applications, so a client can tell a closed job
-    /// from a second application without parsing the message.
+    /// from a second application without parsing the message, and in the 400 body for a CV file that
+    /// storage refuses (type, size or content), so it can ask for another file.
     /// </summary>
     public static class ApplyErrorCodes
     {
         public const string JobNotAcceptingApplications = "JOB_NOT_ACCEPTING_APPLICATIONS";
         public const string AlreadyApplied = "ALREADY_APPLIED";
+        public const string InvalidCvFile = "INVALID_CV_FILE";
     }
 
     // Both duplicate checks (the lookup and the unique index on a concurrent submit) answer the same way.
@@ -200,7 +202,7 @@ public static class ApplicationEndpoints
         }
         catch (ArgumentException ex)
         {
-            return Results.BadRequest(new { message = ex.Message });
+            return Results.BadRequest(new { errorCode = ApplyErrorCodes.InvalidCvFile, message = ex.Message });
         }
 
         var applicantEmail = ctx.User.FindFirst(ClaimTypes.Email)?.Value

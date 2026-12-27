@@ -13,7 +13,7 @@ AppService.sln           mise run build/test
 Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference JobPlatform.SharedKernel 0.5.0` via the GitHub Packages feed in `nuget.config`).
 
 ## SRS Mapping (APP-01)
-- `POST /api/applications` - Candidate applies with CV upload (multipart/form-data: job_id, cover_letter, cv_file). Prevents duplicate application per (job_id, applicant_id) -> 409 Conflict.
+- `POST /api/applications` - Candidate applies with CV upload (multipart/form-data: job_id, cover_letter, cv_file). Prevents duplicate application per (job_id, applicant_id) -> 409 Conflict. A CV refused for its type, size or content -> 400 with `errorCode` `INVALID_CV_FILE`.
 - `GET /api/applications/me` - Candidate views their application history (paginated, filterable by status).
 - `GET /api/applications/status-flow` - System-wide status flow state machine metadata and transition map.
 - `GET /api/applications/{id}` - View application details, complete status transition audit history, and next allowed transitions.
