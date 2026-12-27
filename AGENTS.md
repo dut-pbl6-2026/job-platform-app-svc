@@ -13,7 +13,7 @@ AppService.sln           mise run build/test
 Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference JobPlatform.SharedKernel 0.5.0` via the GitHub Packages feed in `nuget.config`).
 
 ## SRS Mapping (APP-01)
-- `POST /api/applications` - Candidate applies with CV upload (multipart/form-data: job_id, cover_letter, cv_file). Prevents duplicate application per (job_id, applicant_id) -> 409 Conflict.
+- `POST /api/applications` - Candidate applies with CV upload (multipart/form-data: job_id, cover_letter, cv_file). Prevents duplicate application per (job_id, applicant_id) -> 409 Conflict. A CV refused for its type, size or content -> 400 with `errorCode` `INVALID_CV_FILE`.
 - `GET /api/applications/me` - Candidate views their application history (paginated, filterable by status).
 - `GET /api/applications/status-flow` - System-wide status flow state machine metadata and transition map.
 - `GET /api/applications/{id}` - View application details, complete status transition audit history, and next allowed transitions.
@@ -22,7 +22,7 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
 - `GET /api/applications/job/{jobId}` - Recruiter views applications submitted for their job.
 - `PUT /api/applications/{id}/status` - Recruiter updates application status following the status flow state machine (`pending -> reviewed -> shortlisted -> accepted`, with `rejected` at any non-terminal stage, terminal states: `accepted`, `rejected`, `cancelled`), optionally updating recruiter notes, and appends to status_history.
 - `cancelled` is set only by the system: `JobEventsConsumer` reads job-svc's `job-events` (group `KAFKA_GROUP_APP_JOBS`, default `app-svc-jobs`) and, on `job.deleted` for a job deleted for good (not an admin takedown, which can be restored), cancels its pending, reviewed and shortlisted applications, calls off their upcoming interviews and emails the candidate through `application.status_changed`. Deletions older than 24 hours cancel without email.
-- `GET /api/applications/cv/{fileName}` - Secure file download/streaming for CV files.
+- `GET /api/applications/cv/{fileName}` - Secure file download/streaming for CV files. Always `Cache-Control: private, no-store`: the URL ends in a file extension that Cloudflare caches by default.
 - `GET /health` - Service healthcheck returning `{"status":"ok","service":"application"}`.
 - `GET /health/ready` - database (503 when unreachable) and, when `KAFKA_BOOTSTRAP_SERVERS` is set, Kafka (degraded).
 
