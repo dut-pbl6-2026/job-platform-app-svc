@@ -18,9 +18,6 @@ public static class EngagementEndpoints
 {
     private const int SubjectMaxLength = 200;
     private const int DeliveredSubjectMaxLength = 256;
-    private const int MaxOutboundEmailsPerCompanyPerHour = 60;
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long WindowStartUnix, int Count)> EmailQuota = new();
-    private static readonly object EmailQuotaLock = new();
     private const int EmailBodyMaxLength = 8000;
     private const int IcsMaxBytes = 256 * 1024;
 
@@ -178,6 +175,7 @@ public static class EngagementEndpoints
         SendApplicationEmailRequest request,
         AppDbContext db,
         HttpContext ctx,
+        EmailQuota quota,
         NotifEmailClient? email,
         JobServiceClient? jobClient = null)
     {
@@ -222,14 +220,6 @@ public static class EngagementEndpoints
                 detail: "Email delivery is not configured.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
 
-        var quotaKey = job?.CompanyId != null && job.CompanyId != Guid.Empty
-            ? $"company:{job.CompanyId:N}"
-            : $"user:{userId.Value:N}";
-        if (!TryConsumeEmailQuota(quotaKey, MaxOutboundEmailsPerCompanyPerHour, TimeSpan.FromHours(1)))
-            return Results.Problem(
-                detail: "Outbound email limit reached for this hour. Please try again later.",
-                statusCode: StatusCodes.Status429TooManyRequests);
-
         var recruiterName = GetDisplayName(ctx);
         var jobs = new Dictionary<string, string>
         {
@@ -247,9 +237,27 @@ public static class EngagementEndpoints
             });
         }
 
-        var participants = await ThreadAccess.ShareAsync(
-            ctx, db, job, application.JobId, application.Id,
-            IsRecruiter(role) ? (userId.Value, GetEmail(ctx)) : null);
+        var quotaOwner = job?.CompanyId != null && job.CompanyId != Guid.Empty
+            ? $"company:{job.CompanyId:N}"
+            : $"user:{userId.Value:N}";
+        var slot = quota.TryReserve(quotaOwner, clientKey);
+        if (slot is null)
+            return Results.Problem(
+                detail: "Outbound email limit reached for this hour. Please try again later.",
+                statusCode: StatusCodes.Status429TooManyRequests);
+
+        string[] participants;
+        try
+        {
+            participants = await ThreadAccess.ShareAsync(
+                ctx, db, job, application.JobId, application.Id,
+                IsRecruiter(role) ? (userId.Value, GetEmail(ctx)) : null);
+        }
+        catch
+        {
+            slot.Release();
+            throw;
+        }
 
         var dispatch = new EmailDispatch(
             application.ApplicantEmail!,
@@ -261,12 +269,17 @@ public static class EngagementEndpoints
             CompanyId: job?.CompanyId,
             Participants: participants);
 
+        // A cancelled or timed-out send throws and keeps the slot: notif-svc may already have the message.
         var result = await email.SendAsync(dispatch, ctx.RequestAborted);
         if (!result.Sent)
+        {
+            slot.Release();
             return Results.Problem(
                 detail: result.Error ?? "The mail service could not send the message.",
                 statusCode: StatusCodes.Status502BadGateway);
+        }
 
+        slot.Commit();
         return Results.Ok(new EmailSendResult(true, application.ApplicantEmail!, ThreadId: result.ThreadId));
     }
 
@@ -370,25 +383,6 @@ public static class EngagementEndpoints
                 InviteFailed = false,
             }
             : dto;
-    }
-
-    private static bool TryConsumeEmailQuota(string key, int maxCount, TimeSpan window)
-    {
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var windowSeconds = (long)window.TotalSeconds;
-        lock (EmailQuotaLock)
-        {
-            if (EmailQuota.TryGetValue(key, out var entry) && now - entry.WindowStartUnix < windowSeconds)
-            {
-                if (entry.Count >= maxCount)
-                    return false;
-                EmailQuota[key] = (entry.WindowStartUnix, entry.Count + 1);
-                return true;
-            }
-
-            EmailQuota[key] = (now, 1);
-            return true;
-        }
     }
 
     private static async Task<IResult> CreateInterview(
