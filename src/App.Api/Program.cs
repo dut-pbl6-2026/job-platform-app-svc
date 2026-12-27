@@ -130,6 +130,9 @@ builder.Services.AddHttpClient<NotifEmailClient>(client =>
     client.Timeout = TimeSpan.FromSeconds(10);
 });
 
+// Hourly cap on recruiter-composed email.
+builder.Services.AddSingleton<EmailQuota>();
+
 // Removes recruiters who lost access from their mail threads. Also a singleton so tests can run a cycle.
 builder.Services.AddSingleton<ThreadRevocationWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ThreadRevocationWorker>());

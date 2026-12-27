@@ -357,7 +357,7 @@ public static class ApplicationEndpoints
                 h.Id,
                 h.Status.ToString().ToLowerInvariant(),
                 h.Note,
-                h.ChangedBy,
+                isOwner && h.ChangedBy != userId.Value ? Guid.Empty : h.ChangedBy,
                 h.ChangedAt))
             .ToList();
 
@@ -451,7 +451,7 @@ public static class ApplicationEndpoints
                 h.Id,
                 h.Status.ToString().ToLowerInvariant(),
                 h.Note,
-                h.ChangedBy,
+                isOwner && h.ChangedBy != userId.Value ? Guid.Empty : h.ChangedBy,
                 h.ChangedAt))
             .ToList();
 

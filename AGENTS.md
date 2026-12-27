@@ -63,10 +63,14 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
 - `GET/POST /api/email-templates`, `PUT/DELETE /api/email-templates/{id}` — recruiter only, own rows.
 - `POST /api/applications/{id}/email` — subject/body (`{{candidate_name}}`, `{{job_title}}`,
   `{{recruiter_name}}` resolved server-side), delivered through notif-svc's
-  `POST /api/internal/email`. A delivery failure returns 502 and sends nothing.
+  `POST /api/internal/email`. A delivery failure returns 502 and sends nothing. 429 after 60 sent emails per
+  company (per user without one) per hour; failed sends and retries under an `Idempotency-Key` that already
+  went out are not counted (`EmailQuota`, in memory).
 - `GET/POST /api/interviews`, `GET/PUT /api/interviews/{id}`, `POST /api/interviews/{id}/cancel`,
   `GET /api/interviews/{id}/ics` — recruiters schedule/reschedule/cancel for jobs their company owns;
-  participants (candidate, recruiter, admin) read and download. The `.ics` is built in app-svc
+  participants (candidate, recruiter, admin) read and download. Candidates get empty `recruiterId` /
+  `recruiterEmail`, a null `inviteSentAt` and `inviteFailed=false`, and other users' `changedBy` in their
+  application history is the zero GUID. The `.ics` is built in app-svc
   (`IcsBuilder`, RFC 5545, UTC, folded at 75 octets) and mailed as a `text/calendar` attachment.
   Invites are best-effort: the interview is saved first, and the response carries `inviteSent`.
 - Interviews follow the application: `POST /api/interviews` answers 409 `APPLICATION_NOT_INTERVIEWABLE`
