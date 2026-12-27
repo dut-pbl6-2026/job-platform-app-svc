@@ -18,6 +18,9 @@ public static class EngagementEndpoints
 {
     private const int SubjectMaxLength = 200;
     private const int DeliveredSubjectMaxLength = 256;
+    private const int MaxOutboundEmailsPerCompanyPerHour = 60;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long WindowStartUnix, int Count)> EmailQuota = new();
+    private static readonly object EmailQuotaLock = new();
     private const int EmailBodyMaxLength = 8000;
     private const int IcsMaxBytes = 256 * 1024;
 
@@ -219,6 +222,14 @@ public static class EngagementEndpoints
                 detail: "Email delivery is not configured.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
 
+        var quotaKey = job?.CompanyId != null && job.CompanyId != Guid.Empty
+            ? $"company:{job.CompanyId:N}"
+            : $"user:{userId.Value:N}";
+        if (!TryConsumeEmailQuota(quotaKey, MaxOutboundEmailsPerCompanyPerHour, TimeSpan.FromHours(1)))
+            return Results.Problem(
+                detail: "Outbound email limit reached for this hour. Please try again later.",
+                statusCode: StatusCodes.Status429TooManyRequests);
+
         var recruiterName = GetDisplayName(ctx);
         var jobs = new Dictionary<string, string>
         {
@@ -327,7 +338,8 @@ public static class EngagementEndpoints
             .Take(500)
             .ToListAsync();
 
-        return Results.Ok(rows.Select(i => i.ToDto()).ToList());
+        var isCandidate = !RecruiterAccess.IsRecruiter(role) && !RecruiterAccess.IsAdmin(role);
+        return Results.Ok(rows.Select(i => ToViewerDto(i, isCandidate)).ToList());
     }
 
     private static async Task<IResult> GetInterview(
@@ -342,7 +354,41 @@ public static class EngagementEndpoints
             return Results.NotFound(new { message = "Interview not found." });
 
         var (denied, _) = await AuthorizeInterviewAsync(ctx, db, jobClient, interview, userId.Value, role, write: false);
-        return denied ?? Results.Ok(interview.ToDto());
+        var isCandidate = !RecruiterAccess.IsRecruiter(role) && !RecruiterAccess.IsAdmin(role);
+        return denied ?? Results.Ok(ToViewerDto(interview, isCandidate));
+    }
+
+    private static InterviewDto ToViewerDto(Interview interview, bool isCandidate)
+    {
+        var dto = interview.ToDto();
+        return isCandidate
+            ? dto with
+            {
+                RecruiterId = Guid.Empty,
+                RecruiterEmail = string.Empty,
+                InviteSentAt = null,
+                InviteFailed = false,
+            }
+            : dto;
+    }
+
+    private static bool TryConsumeEmailQuota(string key, int maxCount, TimeSpan window)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var windowSeconds = (long)window.TotalSeconds;
+        lock (EmailQuotaLock)
+        {
+            if (EmailQuota.TryGetValue(key, out var entry) && now - entry.WindowStartUnix < windowSeconds)
+            {
+                if (entry.Count >= maxCount)
+                    return false;
+                EmailQuota[key] = (entry.WindowStartUnix, entry.Count + 1);
+                return true;
+            }
+
+            EmailQuota[key] = (now, 1);
+            return true;
+        }
     }
 
     private static async Task<IResult> CreateInterview(

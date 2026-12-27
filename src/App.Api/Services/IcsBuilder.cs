@@ -45,13 +45,13 @@ public static class IcsBuilder
         var organizerName = string.IsNullOrWhiteSpace(interview.RecruiterName)
             ? interview.RecruiterEmail
             : interview.RecruiterName;
-        lines.Add($"ORGANIZER;CN={Escape(organizerName)}:mailto:{interview.RecruiterEmail}");
+        lines.Add($"ORGANIZER;CN={QuoteParam(organizerName)}:mailto:{interview.RecruiterEmail}");
 
         var attendeeName = string.IsNullOrWhiteSpace(interview.ApplicantName)
             ? interview.ApplicantEmail
             : interview.ApplicantName;
         lines.Add(
-            $"ATTENDEE;CN={Escape(attendeeName)};ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:{interview.ApplicantEmail}");
+            $"ATTENDEE;CN={QuoteParam(attendeeName)};ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:{interview.ApplicantEmail}");
 
         lines.Add($"STATUS:{status}");
         lines.Add($"SEQUENCE:{interview.Sequence}");
@@ -78,6 +78,20 @@ public static class IcsBuilder
             builder.Append("\nGhi chú: ").Append(interview.Notes);
 
         return builder.ToString();
+    }
+
+    /// <summary>Quotes an RFC 5545 parameter value (such as CN), stripping quotes and control characters.</summary>
+    private static string QuoteParam(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return "\"\"";
+
+        var sanitized = value
+            .Replace("\"", string.Empty)
+            .Replace("\r", " ")
+            .Replace("\n", " ")
+            .Trim();
+        return $"\"{sanitized}\"";
     }
 
     /// <summary>Escapes the four characters RFC 5545 reserves in text values, then keeps "\n" as a break.</summary>
