@@ -215,6 +215,34 @@ public class InterviewStatusRulesTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, (await MoveAsync(client, first, Nine)).StatusCode);
     }
 
+    [Theory]
+    [InlineData("location", 300)]
+    [InlineData("notes", 2000)]
+    public async Task Text_too_long_to_keep_is_refused_not_cut(string field, int limit)
+    {
+        var client = Recruiter();
+        var applicationId = await SeedApplicationAsync(ApplicationStatus.Reviewed);
+        Task<HttpResponseMessage> PostAsync(int length, int day) => client.PostAsJsonAsync("/api/interviews", new Dictionary<string, object>
+        {
+            ["applicationId"] = applicationId,
+            ["startsAtUtc"] = Nine.AddDays(day),
+            ["durationMinutes"] = 45,
+            ["mode"] = "online",
+            ["sendInvite"] = false,
+            [field] = $" {new string('a', length)} ",
+        });
+
+        var refused = await PostAsync(limit + 1, 0);
+        var kept = await PostAsync(limit, 1);
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var body = await refused.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(body.GetProperty("errors").TryGetProperty(field, out _));
+        Assert.Equal(HttpStatusCode.Created, kept.StatusCode);
+        var saved = (await kept.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("interview");
+        Assert.Equal(limit, saved.GetProperty(field).GetString()!.Length);
+    }
+
     [Fact]
     public async Task A_later_round_can_be_booked_ahead()
     {

@@ -359,6 +359,11 @@ public static class EngagementEndpoints
             return Forbidden("Only recruiters can schedule interviews.");
 
         var errors = ValidateSchedule(request.StartsAtUtc, request.DurationMinutes, request.Mode);
+        // Refused, not cut: a meeting link missing its end sends the candidate nowhere.
+        if (request.Location?.Trim().Length > Interview.LocationMaxLength)
+            errors["location"] = [$"Location cannot exceed {Interview.LocationMaxLength} characters."];
+        if (request.Notes?.Trim().Length > Interview.NotesMaxLength)
+            errors["notes"] = [$"Notes cannot exceed {Interview.NotesMaxLength} characters."];
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
