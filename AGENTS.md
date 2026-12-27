@@ -71,7 +71,8 @@ Dependency: `Api -> Infrastructure -> Core -> SharedKernel` (`PackageReference J
   Invites are best-effort: the interview is saved first, and the response carries `inviteSent`.
 - Interviews follow the application: `POST /api/interviews` answers 409 `APPLICATION_NOT_INTERVIEWABLE`
   unless the application is pending, reviewed or shortlisted, and 409 `INTERVIEW_ALREADY_SCHEDULED` when
-  a scheduled interview already starts at that time; several rounds can be booked ahead. Setting an application to
+  it would overlap another scheduled interview of the same application (`PUT` answers the same on a new
+  time); several rounds can be booked ahead. Setting an application to
   `rejected` cancels its upcoming interviews and mails the cancellation .ics; the status response carries
   `cancelled_interviews`. `InterviewDto.updatedAt` moves on every change, cancellation included.
 - Configuration: `NOTIF_SERVICE_URL`, `NOTIF_INTERNAL_TOKEN` (shared with notif-svc). Missing values

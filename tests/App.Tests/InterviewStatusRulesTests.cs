@@ -125,6 +125,96 @@ public class InterviewStatusRulesTests : IDisposable
         Assert.Single(_mails);
     }
 
+    private static readonly DateTime Nine =
+        new(DateTime.UtcNow.Year + 1, 3, 1, 9, 0, 0, DateTimeKind.Utc);
+
+    private static async Task<Guid> InterviewIdAsync(HttpResponseMessage created)
+    {
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var body = await created.Content.ReadFromJsonAsync<JsonElement>();
+        return body.GetProperty("interview").GetProperty("id").GetGuid();
+    }
+
+    private static Task<HttpResponseMessage> MoveAsync(HttpClient client, Guid id, DateTime start, int minutes = 45) =>
+        client.PutAsJsonAsync($"/api/interviews/{id}", new { startsAtUtc = start, durationMinutes = minutes, sendUpdate = false });
+
+    // Every interview here lasts 45 minutes and one is already booked at 09:00.
+    [Theory]
+    [InlineData(-44, false)]
+    [InlineData(30, false)]
+    [InlineData(44, false)]
+    [InlineData(-45, true)]
+    [InlineData(45, true)]
+    public async Task An_interview_cannot_overlap_another_of_the_same_application(int minutesFromNine, bool allowed)
+    {
+        var client = Recruiter();
+        var applicationId = await SeedApplicationAsync(ApplicationStatus.Reviewed);
+        await InterviewIdAsync(await ScheduleAsync(client, applicationId, Nine));
+
+        var second = await ScheduleAsync(client, applicationId, Nine.AddMinutes(minutesFromNine));
+
+        Assert.Equal(allowed ? HttpStatusCode.Created : HttpStatusCode.Conflict, second.StatusCode);
+        if (!allowed)
+            Assert.Equal("INTERVIEW_ALREADY_SCHEDULED", await ErrorCodeAsync(second));
+    }
+
+    [Theory]
+    [InlineData(0, 45)]
+    [InlineData(60, 45)]
+    [InlineData(-30, 45)]
+    [InlineData(-60, 90)]
+    public async Task An_interview_cannot_be_moved_over_another(int minutesFromNine, int duration)
+    {
+        var client = Recruiter();
+        var applicationId = await SeedApplicationAsync(ApplicationStatus.Reviewed);
+        await InterviewIdAsync(await ScheduleAsync(client, applicationId, Nine));
+        await InterviewIdAsync(await ScheduleAsync(client, applicationId, Nine.AddMinutes(60)));
+        var moved = await InterviewIdAsync(await ScheduleAsync(client, applicationId, Nine.AddDays(1)));
+
+        var response = await MoveAsync(client, moved, Nine.AddMinutes(minutesFromNine), duration);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("INTERVIEW_ALREADY_SCHEDULED", await ErrorCodeAsync(response));
+        var kept = await client.GetFromJsonAsync<JsonElement>($"/api/interviews/{moved}");
+        Assert.Equal(Nine.AddDays(1), kept.GetProperty("startsAtUtc").GetDateTime().ToUniversalTime());
+    }
+
+    [Fact]
+    public async Task An_interview_can_be_moved_within_its_own_time()
+    {
+        var client = Recruiter();
+        var id = await InterviewIdAsync(await ScheduleAsync(client, await SeedApplicationAsync(), Nine));
+
+        Assert.Equal(HttpStatusCode.OK, (await MoveAsync(client, id, Nine.AddMinutes(15))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Another_candidate_can_be_interviewed_at_the_same_time()
+    {
+        var client = Recruiter();
+        await InterviewIdAsync(await ScheduleAsync(client, await SeedApplicationAsync(), Nine));
+
+        await InterviewIdAsync(await ScheduleAsync(client, await SeedApplicationAsync(), Nine));
+    }
+
+    // Interviews that already overlap (saved before the rule) must still be able to send their invite again.
+    [Fact]
+    public async Task Sending_again_without_a_new_time_is_not_an_overlap()
+    {
+        var client = Recruiter();
+        var applicationId = await SeedApplicationAsync(ApplicationStatus.Reviewed);
+        var first = await InterviewIdAsync(await ScheduleAsync(client, applicationId, Nine));
+        var second = await InterviewIdAsync(await ScheduleAsync(client, applicationId, Nine.AddDays(1)));
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.Interviews.FindAsync(second))!.Reschedule(Nine, 45);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await MoveAsync(client, first, Nine)).StatusCode);
+    }
+
     [Fact]
     public async Task A_later_round_can_be_booked_ahead()
     {
