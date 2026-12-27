@@ -118,6 +118,27 @@ public class InterviewAndEmailPostgresTests : CollaborationTestBase
     }
 
     [Fact]
+    public async Task Interviews_OfOneApplication_CannotOverlap()
+    {
+        var application = await SeedApplicationAsync();
+        await ExpectAsync(HttpStatusCode.Created, HttpMethod.Post, "/api/interviews", Poster, Schedule(application.Id));
+        object At(int minutes) => new
+        {
+            applicationId = application.Id,
+            startsAtUtc = InterviewStart.AddMinutes(minutes),
+            durationMinutes = 45,
+            mode = "online",
+            sendInvite = false,
+        };
+
+        await ExpectAsync(HttpStatusCode.Conflict, HttpMethod.Post, "/api/interviews", Poster, At(15));
+        var later = await ExpectAsync(HttpStatusCode.Created, HttpMethod.Post, "/api/interviews", Poster, At(24 * 60));
+        await ExpectAsync(HttpStatusCode.Conflict, HttpMethod.Put,
+            $"/api/interviews/{later.GetProperty("interview").GetProperty("id").GetGuid()}", Poster,
+            new { startsAtUtc = InterviewStart.AddMinutes(-15), durationMinutes = 45, sendUpdate = false });
+    }
+
+    [Fact]
     public async Task Scheduling_WithAnIdempotencyKey_CreatesOneInterview()
     {
         var application = await SeedApplicationAsync();

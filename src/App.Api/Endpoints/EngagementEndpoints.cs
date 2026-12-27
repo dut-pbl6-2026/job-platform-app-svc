@@ -399,6 +399,11 @@ public static class EngagementEndpoints
             return Forbidden("Only recruiters can schedule interviews.");
 
         var errors = ValidateSchedule(request.StartsAtUtc, request.DurationMinutes, request.Mode);
+        // Refused, not cut: a meeting link missing its end sends the candidate nowhere.
+        if (request.Location?.Trim().Length > Interview.LocationMaxLength)
+            errors["location"] = [$"Location cannot exceed {Interview.LocationMaxLength} characters."];
+        if (request.Notes?.Trim().Length > Interview.NotesMaxLength)
+            errors["notes"] = [$"Notes cannot exceed {Interview.NotesMaxLength} characters."];
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
@@ -434,18 +439,9 @@ public static class EngagementEndpoints
         }
 
         // Several rounds may be booked ahead, but never two at the same time: a second click must
-        // not send a second invite. A check, not a constraint: two parallel requests can still
-        // both pass.
-        var startsAt = request.StartsAtUtc.ToUniversalTime();
-        if (await db.Interviews.AnyAsync(i => i.ApplicationId == application.Id
-                && i.Status == InterviewStatus.Scheduled && i.StartsAtUtc == startsAt))
-        {
-            return Results.Conflict(new
-            {
-                errorCode = "INTERVIEW_ALREADY_SCHEDULED",
-                message = "This application already has an interview at that time. Reschedule or cancel it instead.",
-            });
-        }
+        // not send a second invite.
+        if (await OverlapsAnotherAsync(db, application.Id, request.StartsAtUtc, request.DurationMinutes))
+            return OverlapConflict();
 
         if (string.IsNullOrWhiteSpace(application.ApplicantEmail))
         {
@@ -566,6 +562,7 @@ public static class EngagementEndpoints
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
+        var sequence = interview.Sequence;
         try
         {
             interview.Reschedule(request.StartsAtUtc, request.DurationMinutes);
@@ -573,6 +570,14 @@ public static class EngagementEndpoints
         catch (InvalidOperationException ex)
         {
             return Results.Conflict(new { message = ex.Message });
+        }
+
+        // Saving the same time again only re-sends the invite, so it is never an overlap.
+        if (interview.Sequence != sequence
+            && await OverlapsAnotherAsync(
+                db, interview.ApplicationId, request.StartsAtUtc, request.DurationMinutes, interview.Id))
+        {
+            return OverlapConflict();
         }
 
         await db.SaveChangesAsync();
@@ -657,6 +662,26 @@ public static class EngagementEndpoints
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────
+
+    // A check, not a constraint: two parallel requests can still both pass.
+    private static Task<bool> OverlapsAnotherAsync(
+        AppDbContext db, Guid applicationId, DateTime startsAtUtc, int durationMinutes, Guid? except = null)
+    {
+        var start = UtcTime.Normalize(startsAtUtc);
+        var end = start.AddMinutes(durationMinutes);
+        return db.Interviews.AnyAsync(i => i.ApplicationId == applicationId
+            && i.Id != except
+            && i.Status == InterviewStatus.Scheduled
+            && i.StartsAtUtc < end
+            && i.StartsAtUtc.AddMinutes(i.DurationMinutes) > start);
+    }
+
+    private static IResult OverlapConflict() =>
+        Results.Conflict(new
+        {
+            errorCode = "INTERVIEW_ALREADY_SCHEDULED",
+            message = "This application already has an interview at that time. Reschedule or cancel it instead.",
+        });
 
     /// <summary>Keeps the outcome of the invite or update just attempted, so the recruiter sees a failure later.</summary>
     private static async Task RecordInviteAsync(AppDbContext db, Interview interview, EmailDispatchResult? result)

@@ -504,6 +504,25 @@ public class ApplicationEndpointsTests : IDisposable
         Assert.IsAssignableFrom<IContentTypeHttpResult>(result);
     }
 
+    // The URL ends in .pdf/.doc/.docx, which a CDN caches by default: without this header one allowed
+    // download would leave a copy served to anyone holding the URL.
+    [Theory]
+    [InlineData("User")]
+    [InlineData("Recruiter")]
+    public async Task DownloadCv_Allowed_ForbidsSharedCaching(string role)
+    {
+        using var stream = new MemoryStream("%PDF-1.4 Content of CV"u8.ToArray());
+        var cvUrl = await _storage.SaveCvAsync(stream, "my_cv.pdf", "application/pdf");
+        _db.Applications.Add(new Application(_jobId, _applicantId, cvUrl));
+        await _db.SaveChangesAsync();
+        var ctx = BuildContext(role == "User" ? _applicantId : _recruiterId, role);
+
+        var result = await ApplicationEndpoints.DownloadCv(Path.GetFileName(cvUrl), _db, _storage, ctx, _jobClient);
+
+        Assert.IsAssignableFrom<IContentTypeHttpResult>(result);
+        Assert.Equal("private, no-store", ctx.Response.Headers.CacheControl.ToString());
+    }
+
     [Fact]
     public async Task DownloadCv_OtherUser_Returns403Forbidden()
     {
@@ -587,6 +606,28 @@ public class ApplicationEndpointsTests : IDisposable
         var statusCodeResult = result as IStatusCodeHttpResult;
         Assert.NotNull(statusCodeResult);
         Assert.Equal(400, statusCodeResult.StatusCode);
+    }
+
+    // The web tells the candidate to pick another file only when it sees this code.
+    [Theory]
+    [InlineData("cv.pdf", "Not a PDF document")]
+    [InlineData("cv.docx", "%PDF-1.4 renamed")]
+    [InlineData("cv.doc", "PK renamed docx")]
+    [InlineData("cv.pdf", "%P")]
+    [InlineData("cv.exe", "%PDF-1.4 content")]
+    public async Task ApplyForJob_UnusableCvFile_ReturnsInvalidCvFileCode(string fileName, string content)
+    {
+        var ctx = BuildContext(_applicantId, "User");
+        var fields = new Dictionary<string, string> { ["job_id"] = _jobId.ToString() };
+        var req = BuildMultipartRequest(fields, fileName, Encoding.UTF8.GetBytes(content));
+
+        var result = await ApplicationEndpoints.ApplyForJob(req, _db, _storage, ctx, jobClient: _jobClient);
+
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        var body = Assert.IsAssignableFrom<IValueHttpResult>(result).Value!;
+        Assert.Equal("INVALID_CV_FILE", body.GetType().GetProperty("errorCode")?.GetValue(body));
+        Assert.Empty(_db.Applications);
+        Assert.Empty(Directory.GetFiles(_testStorageDir));
     }
 
     [Fact]
