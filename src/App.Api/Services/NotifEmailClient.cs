@@ -124,7 +124,8 @@ public sealed record EmailDispatch(
     string? IdempotencyKey = null,
     Guid? ApplicationId = null,
     Guid? CompanyId = null,
-    IReadOnlyList<string>? Participants = null);
+    IReadOnlyList<string>? Participants = null,
+    IReadOnlyList<string>? Cc = null);
 
 public sealed record EmailDispatchResult(bool Sent, string? Error, Guid? ThreadId = null)
 {

@@ -19,6 +19,8 @@ public static class EngagementEndpoints
     private const int SubjectMaxLength = 200;
     private const int DeliveredSubjectMaxLength = 256;
     private const int EmailBodyMaxLength = 8000;
+    private const int EmailHtmlMaxLength = 200_000;
+    private const int MaxCcRecipients = 10;
     private const int IcsMaxBytes = 256 * 1024;
 
     public static WebApplication MapEngagementEndpoints(this WebApplication app)
@@ -196,6 +198,30 @@ public static class EngagementEndpoints
         else if (request.Body.Length > EmailBodyMaxLength)
             errors["body"] = [$"Body cannot exceed {EmailBodyMaxLength} characters."];
 
+        if (request.BodyHtml?.Length > EmailHtmlMaxLength)
+            errors["bodyHtml"] = [$"Html body cannot exceed {EmailHtmlMaxLength} characters."];
+
+        var cc = new List<string>();
+        if (request.Cc is { Count: > MaxCcRecipients })
+        {
+            errors["cc"] = [$"Cc cannot exceed {MaxCcRecipients} addresses."];
+        }
+        else if (request.Cc is not null)
+        {
+            foreach (var raw in request.Cc)
+            {
+                var trimmed = raw?.Trim() ?? "";
+                if (!System.Net.Mail.MailAddress.TryCreate(trimmed, out var parsed)
+                    || !parsed.Address.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
+                {
+                    errors["cc"] = ["Every cc entry must be one valid email address."];
+                    break;
+                }
+                if (!cc.Contains(parsed.Address, StringComparer.OrdinalIgnoreCase))
+                    cc.Add(parsed.Address);
+            }
+        }
+
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
@@ -229,6 +255,11 @@ public static class EngagementEndpoints
         };
         var subject = ReplacePlaceholders(request.Subject.Trim(), jobs);
         var body = ReplacePlaceholders(request.Body.Trim(), jobs);
+        var richHtml = string.IsNullOrWhiteSpace(request.BodyHtml)
+            ? ""
+            : RichTextHtmlSanitizer.Sanitize(ReplacePlaceholders(request.BodyHtml, jobs));
+        var html = RichTextHtmlSanitizer.HasText(richHtml) ? richHtml : ToHtml(body);
+        cc.RemoveAll(address => address.Equals(application.ApplicantEmail!.Trim(), StringComparison.OrdinalIgnoreCase));
         if (subject.Length > DeliveredSubjectMaxLength)
         {
             return Results.ValidationProblem(new Dictionary<string, string[]>
@@ -262,12 +293,13 @@ public static class EngagementEndpoints
         var dispatch = new EmailDispatch(
             application.ApplicantEmail!,
             subject,
-            ToHtml(body),
+            html,
             body,
             IdempotencyKey: $"application-email-{clientKey ?? Guid.NewGuid().ToString("N")}",
             ApplicationId: application.Id,
             CompanyId: job?.CompanyId,
-            Participants: participants);
+            Participants: participants,
+            Cc: cc.Count > 0 ? cc : null);
 
         // A cancelled or timed-out send throws and keeps the slot: notif-svc may already have the message.
         var result = await email.SendAsync(dispatch, ctx.RequestAborted);
@@ -840,7 +872,7 @@ public static class EngagementEndpoints
         return errors;
     }
 
-    private static string ReplacePlaceholders(string value, IReadOnlyDictionary<string, string> values)
+    internal static string ReplacePlaceholders(string value, IReadOnlyDictionary<string, string> values)
     {
         foreach (var (key, replacement) in values)
             value = value.Replace("{{" + key + "}}", replacement, StringComparison.OrdinalIgnoreCase);
@@ -849,7 +881,7 @@ public static class EngagementEndpoints
     }
 
     /// <summary>Turns a plain-text body into a small HTML document; every line is encoded, never trusted.</summary>
-    private static string ToHtml(string text)
+    internal static string ToHtml(string text)
     {
         var paragraphs = text
             .Replace("\r\n", "\n")

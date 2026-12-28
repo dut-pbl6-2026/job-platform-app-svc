@@ -13,10 +13,30 @@ public record EmailTemplateDto(
 
 public record EmailTemplateRequest(string Name, string Subject, string Body);
 
-/// <summary>Body for POST /api/applications/{id}/email. Null reply-to uses the recruiter's own address.</summary>
-public record SendApplicationEmailRequest(string Subject, string Body);
+/// <summary>
+/// Body for POST /api/applications/{id}/email. Body is the plain-text part; BodyHtml is the optional
+/// rich-text version (same content) and Cc lists up to ten extra recipients.
+/// </summary>
+public record SendApplicationEmailRequest(
+    string Subject,
+    string Body,
+    string? BodyHtml = null,
+    IReadOnlyList<string>? Cc = null);
 
 public record EmailSendResult(bool Sent, string Recipient, string? Error = null, Guid? ThreadId = null);
+
+/// <summary>
+/// Body for POST /api/jobs/{jobId}/candidate-invites. Message is the plain-text part; MessageHtml is
+/// the optional rich-text version (same content). Placeholders are resolved server-side.
+/// </summary>
+public record CandidateInviteRequest(
+    string Email,
+    string Subject,
+    string Message,
+    string? Name = null,
+    string? MessageHtml = null);
+
+public record CandidateInviteResult(bool Sent, string Recipient);
 
 public record InterviewFeedbackRequest(
     IReadOnlyList<CompetencyScore>? Competencies,

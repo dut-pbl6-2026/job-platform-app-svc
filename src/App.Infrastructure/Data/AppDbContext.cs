@@ -29,6 +29,9 @@ public class AppDbContext : DbContext
     public DbSet<StageTaskRun> StageTaskRuns => Set<StageTaskRun>();
     public DbSet<ActivityEvent> ActivityEvents => Set<ActivityEvent>();
     public DbSet<InterviewFeedback> InterviewFeedback => Set<InterviewFeedback>();
+    public DbSet<DocSpace> DocSpaces => Set<DocSpace>();
+    public DbSet<DocPage> DocPages => Set<DocPage>();
+    public DbSet<DocComment> DocComments => Set<DocComment>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -430,6 +433,58 @@ public class AppDbContext : DbContext
             e.HasOne(x => x.Interview)
                 .WithMany()
                 .HasForeignKey(x => x.InterviewId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<DocSpace>(e =>
+        {
+            e.ToTable("doc_spaces");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedOnAdd();
+            e.Property(x => x.Name).HasMaxLength(DocSpace.NameMaxLength).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(DocSpace.DescriptionMaxLength);
+            e.HasIndex(x => new { x.CompanyId, x.CreatedAt }).HasDatabaseName("IX_doc_spaces_company_created");
+            e.HasIndex(x => new { x.CompanyId, x.Name })
+                .IsUnique()
+                .HasDatabaseName("IX_doc_spaces_company_name_unique");
+        });
+
+        b.Entity<DocPage>(e =>
+        {
+            e.ToTable("doc_pages");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedOnAdd();
+            e.Property(x => x.Title).HasMaxLength(DocPage.TitleMaxLength).IsRequired();
+            e.Property(x => x.BodyHtml).IsRequired();
+            e.HasIndex(x => new { x.CompanyId, x.SpaceId }).HasDatabaseName("IX_doc_pages_company_space");
+            e.HasIndex(x => new { x.SpaceId, x.ParentId, x.SortOrder }).HasDatabaseName("IX_doc_pages_space_parent_sort");
+            e.HasOne<DocSpace>()
+                .WithMany()
+                .HasForeignKey(x => x.SpaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<DocPage>()
+                .WithMany()
+                .HasForeignKey(x => x.ParentId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<DocComment>(e =>
+        {
+            e.ToTable("doc_comments");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedOnAdd();
+            e.Property(x => x.Body).HasMaxLength(DocComment.BodyMaxLength).IsRequired();
+            e.Property(x => x.AnchorText).HasMaxLength(DocComment.AnchorTextMaxLength);
+            e.Property(x => x.AuthorName).HasMaxLength(DocComment.AuthorNameMaxLength);
+            e.HasIndex(x => new { x.PageId, x.CreatedAt }).HasDatabaseName("IX_doc_comments_page_created");
+            e.HasIndex(x => new { x.CompanyId, x.AuthorId }).HasDatabaseName("IX_doc_comments_company_author");
+            e.HasOne<DocPage>()
+                .WithMany()
+                .HasForeignKey(x => x.PageId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<DocComment>()
+                .WithMany()
+                .HasForeignKey(x => x.ParentId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

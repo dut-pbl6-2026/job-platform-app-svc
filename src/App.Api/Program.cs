@@ -214,6 +214,8 @@ app.MapGet("/", () => Results.Ok(new { service = "application", version = "0.1.0
 
 app.MapApplicationEndpoints();
 app.MapEngagementEndpoints();
+app.MapCandidateInviteEndpoints();
+app.MapDocEndpoints();
 app.MapCollaborationEndpoints();
 app.MapInterviewFeedbackEndpoints();
 app.MapInternalStatsEndpoints();
