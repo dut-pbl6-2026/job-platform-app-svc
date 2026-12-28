@@ -76,14 +76,14 @@ public static class EngagementEndpoints
         if (!IsRecruiter(role))
             return Forbidden("Only recruiters can manage email templates.");
 
-        var errors = ValidateTemplate(request);
+        var errors = ValidateTemplate(request, out var sanitizedBody);
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
         EmailTemplate template;
         try
         {
-            template = new EmailTemplate(userId.Value, request.Name, request.Subject, request.Body);
+            template = new EmailTemplate(userId.Value, request.Name, request.Subject, sanitizedBody);
         }
         catch (ArgumentException ex)
         {
@@ -110,7 +110,7 @@ public static class EngagementEndpoints
         if (!IsRecruiter(role))
             return Forbidden("Only recruiters can manage email templates.");
 
-        var errors = ValidateTemplate(request);
+        var errors = ValidateTemplate(request, out var sanitizedBody);
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
@@ -120,7 +120,7 @@ public static class EngagementEndpoints
 
         try
         {
-            template.Update(request.Name, request.Subject, request.Body);
+            template.Update(request.Name, request.Subject, sanitizedBody);
         }
         catch (ArgumentException ex)
         {
@@ -149,7 +149,7 @@ public static class EngagementEndpoints
         return Results.NoContent();
     }
 
-    private static Dictionary<string, string[]> ValidateTemplate(EmailTemplateRequest request)
+    private static Dictionary<string, string[]> ValidateTemplate(EmailTemplateRequest request, out string body)
     {
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(request.Name))
@@ -162,9 +162,13 @@ public static class EngagementEndpoints
         else if (request.Subject.Trim().Length > EmailTemplate.SubjectMaxLength)
             errors["subject"] = [$"Subject cannot exceed {EmailTemplate.SubjectMaxLength} characters."];
 
-        if (string.IsNullOrWhiteSpace(request.Body))
+        var rawBody = request.Body ?? "";
+        body = RichTextHtmlSanitizer.Sanitize(rawBody);
+        if (rawBody.Length > EmailHtmlMaxLength)
+            errors["body"] = [$"Body cannot exceed {EmailTemplate.BodyMaxLength} characters."];
+        else if (!RichTextHtmlSanitizer.HasText(body))
             errors["body"] = ["Body is required."];
-        else if (request.Body.Length > EmailTemplate.BodyMaxLength)
+        else if (body.Length > EmailTemplate.BodyMaxLength)
             errors["body"] = [$"Body cannot exceed {EmailTemplate.BodyMaxLength} characters."];
 
         return errors;

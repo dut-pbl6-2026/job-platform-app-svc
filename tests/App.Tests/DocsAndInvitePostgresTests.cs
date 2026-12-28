@@ -309,6 +309,57 @@ public class DocsAndInvitePostgresTests : CollaborationTestBase
         Assert.DoesNotContain("javascript", editedBody, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task CommentAnchorText_IsSanitizedAsPlainText()
+    {
+        var recruiter = Recruiter();
+        var spaceId = (await CreateSpaceAsync(recruiter)).GetProperty("id").GetGuid();
+        var pageId = (await CreatePageAsync(recruiter, spaceId, "Sổ tay",
+            bodyHtml: "<p>Đoạn văn cần xem lại trong quy trình.</p>")).GetProperty("id").GetGuid();
+        var url = $"/api/docs/pages/{pageId}/comments";
+
+        var created = await ExpectAsync(HttpStatusCode.Created, HttpMethod.Post, url, recruiter,
+            new { body = "Cần xem lại đoạn này.", anchorText = "<img src=x onerror=\"alert(1)\"> Đoạn văn <b>cần xem</b>", anchorStart = 0, anchorEnd = 5 });
+        Assert.Equal("Đoạn văn cần xem", created.GetProperty("anchorText").GetString());
+
+        // Markup-only anchor text is refused instead of storing a raw payload.
+        await ExpectAsync(HttpStatusCode.BadRequest, HttpMethod.Post, url, recruiter,
+            new { body = "Trích dẫn rỗng sau làm sạch", anchorText = "<script>alert(1)</script>", anchorStart = 0, anchorEnd = 3 });
+    }
+
+    // ── email templates sanitization ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task EmailTemplates_SanitizeRichTextBodyOnCreateAndUpdate()
+    {
+        var recruiter = Recruiter();
+        var created = await ExpectAsync(HttpStatusCode.Created, HttpMethod.Post, "/api/email-templates", recruiter,
+            new
+            {
+                name = "Mẫu an toàn",
+                subject = "Chào ứng viên",
+                body = "<p>Xin chào</p><script>alert(1)</script><img src=x onerror=\"alert(2)\">" +
+                       "<a href=\"java&#x73;cript:alert(3)\">x</a><p/onmouseover=\"alert(4)\">hover</p><hr>",
+            });
+        var id = created.GetProperty("id").GetGuid();
+        var body = created.GetProperty("body").GetString()!;
+        Assert.Contains("<p>Xin chào</p>", body);
+        Assert.Contains("<p>hover</p>", body);
+        Assert.Contains("<hr>", body);
+        Assert.DoesNotContain("script", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onerror", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onmouseover", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("javascript", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<img", body, StringComparison.OrdinalIgnoreCase);
+
+        await ExpectAsync(HttpStatusCode.BadRequest, HttpMethod.Post, "/api/email-templates", recruiter,
+            new { name = "Mẫu rỗng", subject = "Chào", body = "<script>alert(1)</script>" });
+
+        var updated = await ExpectAsync(HttpStatusCode.OK, HttpMethod.Put, $"/api/email-templates/{id}", recruiter,
+            new { name = "Mẫu an toàn", subject = "Chào ứng viên", body = "<p>Cập nhật</p><svg onload=\"alert(1)\"></svg>" });
+        Assert.Equal("<p>Cập nhật</p>", updated.GetProperty("body").GetString());
+    }
+
     // ── candidate invites ────────────────────────────────────────────────────────────────────────
 
     [Fact]

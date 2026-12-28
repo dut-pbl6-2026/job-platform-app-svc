@@ -453,7 +453,8 @@ public static class DocEndpoints
             return Results.ValidationProblem(errors);
 
         var isReply = request.ParentId is not null;
-        var anchorText = request.AnchorText?.Trim();
+        // Anchor text is a plain-text quote from the page, never markup: sanitize it to text before storing.
+        var anchorText = RichTextHtmlSanitizer.ToPlainText(request.AnchorText);
         if (!isReply)
         {
             var hasRange = request.AnchorStart is not null || request.AnchorEnd is not null;
