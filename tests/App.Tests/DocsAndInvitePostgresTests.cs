@@ -271,6 +271,44 @@ public class DocsAndInvitePostgresTests : CollaborationTestBase
         Assert.Equal(0, await WithDbAsync(db => db.DocComments.CountAsync(c => c.PageId == page2)));
     }
 
+    // ── notes sanitization ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Notes_SanitizeRichTextOnCreateAndUpdate()
+    {
+        var application = await SeedApplicationAsync();
+        var url = $"/api/applications/{application.Id}/notes";
+        var payload =
+            "<p>QA note</p><img src=x onerror=\"window.__xss=21\"><script>window.__xss=22</script>" +
+            "<a href=\"java&#x73;cript:window.__xss=23\">j</a><hr><p/onmouseover=\"window.__xss=24\">hover</p>";
+
+        var created = await ExpectAsync(HttpStatusCode.Created, HttpMethod.Post, url, CompanyOwner,
+            new { body = payload, visibility = "Team" });
+        var noteId = created.GetProperty("id").GetGuid();
+        var body = created.GetProperty("body").GetString()!;
+        Assert.Contains("<p>QA note</p>", body);
+        Assert.Contains("<hr>", body);
+        Assert.Contains("<p>hover</p>", body);
+        Assert.DoesNotContain("script", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onerror", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onmouseover", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("javascript", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<img", body, StringComparison.OrdinalIgnoreCase);
+
+        // Empty or script-only notes are refused instead of storing an empty body.
+        await ExpectAsync(HttpStatusCode.BadRequest, HttpMethod.Post, url, CompanyOwner,
+            new { body = "<script>alert(1)</script>", visibility = "Team" });
+        await ExpectAsync(HttpStatusCode.BadRequest, HttpMethod.Post, url, CompanyOwner,
+            new { body = "   ", visibility = "Team" });
+
+        var updated = await ExpectAsync(HttpStatusCode.OK, HttpMethod.Put, $"{url}/{noteId}", CompanyOwner,
+            new { body = "<p>Edited</p><script>alert(1)</script><a href=\"javascript:alert(1)\">x</a>" });
+        var editedBody = updated.GetProperty("body").GetString()!;
+        Assert.StartsWith("<p>Edited</p>", editedBody);
+        Assert.DoesNotContain("script", editedBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("javascript", editedBody, StringComparison.OrdinalIgnoreCase);
+    }
+
     // ── candidate invites ────────────────────────────────────────────────────────────────────────
 
     [Fact]

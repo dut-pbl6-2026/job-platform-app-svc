@@ -148,13 +148,17 @@ public static partial class CollaborationEndpoints
             }
         }
 
+        var body = RichTextHtmlSanitizer.Sanitize(request.Body);
+        if (!RichTextHtmlSanitizer.HasText(body))
+            return BadRequest("Body is required.");
+
         ApplicationNote note;
         try
         {
             note = new ApplicationNote(
                 applicationId,
                 scope!.UserId,
-                request.Body ?? "",
+                body,
                 visibility,
                 request.ParentNoteId,
                 ActorName(ctx));
@@ -204,9 +208,13 @@ public static partial class CollaborationEndpoints
         if (note.AuthorId != scope.UserId)
             return RecruiterAccess.Forbidden();
 
+        var editedBody = RichTextHtmlSanitizer.Sanitize(request.Body);
+        if (!RichTextHtmlSanitizer.HasText(editedBody))
+            return BadRequest("Body is required.");
+
         try
         {
-            note.Edit(request.Body ?? "");
+            note.Edit(editedBody);
         }
         catch (ArgumentException ex)
         {
